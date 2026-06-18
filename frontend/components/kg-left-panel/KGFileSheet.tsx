@@ -29,8 +29,10 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
+import { DISEASE_DEPENDENT_PROPERTIES, DISEASE_INDEPENDENT_PROPERTIES } from '@/lib/data';
 import { useKGStore, useStore } from '@/lib/hooks';
-import { formatBytes, openDB } from '@/lib/utils';
+import type { RadioOptions } from '@/lib/interface';
+import { formatBytes, initRadioOptions, LOGFC_REGEX, openDB, P_VALUE_REGEX } from '@/lib/utils';
 
 /**
  * KGFileSheet - Upload property files for knowledge graph nodes
@@ -146,12 +148,10 @@ export function KGFileSheet() {
 
     const graph = sigmaInstance.getGraph();
 
-    const id = [...graph.nodes()].find(
-      n => graph.getNodeAttribute(n, "label") === "SMOC1"
-    );
-
-    
-    const radioOptions = useStore.getState().radioOptions;
+    const radioOptions: RadioOptions = {
+      database: useStore.getState().radioOptions.database,
+      user: initRadioOptions(),
+    };
     let updatedProperties = 0;
 
     for (const file of uploadedFiles) {
@@ -182,11 +182,6 @@ export function KGFileSheet() {
           return;
         }
 
-        const csvIds = parsedData.data
-          .map(row => String(row[IDHeaderName]).trim());
-
-        
-
         const labelToNodeId = new Map<string, string>();
 
         graph.forEachNode((nodeId, attrs) => {
@@ -211,27 +206,6 @@ export function KGFileSheet() {
           return;
         }
 
-        // Clear previous highlights if desired
-        graph.updateEachNodeAttributes((_node, attr) => {
-          attr.highlighted = false;
-          attr.type = undefined;
-          attr.size = useKGStore.getState().defaultNodeSize;
-          return attr;
-        });
-
-        // Highlight uploaded genes
-        uploadedNodeIds.forEach(nodeId => {
-          if (!graph.hasNode(nodeId)) return;
-
-          graph.setNodeAttribute(nodeId, 'highlighted', true);
-          graph.setNodeAttribute(nodeId, 'type', 'border');
-          graph.setNodeAttribute(
-            nodeId,
-            'size',
-            useKGStore.getState().defaultNodeSize * 1.5
-          );
-        });
-
         const firstNodeId = uploadedNodeIds[0];
         const targetNodeType = graph.getNodeAttribute(firstNodeId, 'nodeType') || 'Unknown';
         const isGeneNode = targetNodeType === 'Gene';
@@ -241,50 +215,66 @@ export function KGFileSheet() {
         const kgPropertyOptions = useKGStore.getState().kgPropertyOptions;
 
         try {
-          for (const propertyName of parsedData.meta.fields ?? []) {
-            if (propertyName === IDHeaderName) continue;
+          if (isGeneNode) {
+            for (const row of parsedData.data) {
+              const geneSymbol = String(row[IDHeaderName]).trim();
+              const nodeId = labelToNodeId.get(geneSymbol);
+              if (!nodeId) continue;
 
-            if (isGeneNode) {
-              for (const row of parsedData.data) {
-                const geneSymbol = String(row[IDHeaderName]).trim();
-
-                const nodeId = labelToNodeId.get(geneSymbol);
-                if (!nodeId) continue;
-
-                if (!universalData[nodeId]) {
-                  universalData[nodeId] = {
-                    common: {
-                      Custom_Color: {},
-                      OT_Prioritization: {},
-                      Druggability: {},
-                      Pathway: {},
-                      TE: {},
-                    },
-                    user: {
-                      DEG: {},
-                      OpenTargets: {},
-                      Custom_Color: {},
-                      Druggability: {},
-                      Pathway: {},
-                      TE: {},
-                      OT_Prioritization: {},
-                    },
-                  };
-                }
-                if (!universalData[nodeId].user.Custom_Color) {
-                  universalData[nodeId].user.Custom_Color = {};
-                }
-
-                const value = row[propertyName];
-                const numValue = Number.parseFloat(value);
-                (universalData[nodeId].user.Custom_Color as Record<string, number | string>)[propertyName] =
-                  Number.isNaN(numValue) ? value : numValue;
+              if (!universalData[nodeId]) {
+                universalData[nodeId] = {
+                  common: { Custom_Color: {}, OT_Prioritization: {}, Druggability: {}, Pathway: {}, TE: {} },
+                  user: { DEG: {}, OpenTargets: {}, Custom_Color: {}, Druggability: {}, Pathway: {}, TE: {}, OT_Prioritization: {} },
+                };
               }
 
-              if (!radioOptions.user.Custom_Color.includes(propertyName)) {
-                radioOptions.user.Custom_Color.push(propertyName);
+              for (const prop in row) {
+                if (prop === IDHeaderName) continue;
+
+                if (LOGFC_REGEX.test(prop)) {
+                  universalData[nodeId].user.DEG[prop.replace(LOGFC_REGEX, '')] = Number.parseFloat(row[prop]);
+                  continue;
+                }
+                if (P_VALUE_REGEX.test(prop)) {
+                  universalData[nodeId].user.DEG[prop] = Number.parseFloat(row[prop]);
+                  continue;
+                }
+                for (const field of [...DISEASE_DEPENDENT_PROPERTIES, ...DISEASE_INDEPENDENT_PROPERTIES]) {
+                  const fieldRegex = new RegExp(`^${field}_`, 'i');
+                  if (fieldRegex.test(prop)) {
+                    universalData[nodeId].user[field][prop.replace(fieldRegex, '')] =
+                      field === 'Custom_Color' ? row[prop] : Number.parseFloat(row[prop]);
+                    break;
+                  }
+                }
               }
-            } else {
+            }
+
+            for (const prop of parsedData.meta.fields ?? []) {
+              if (prop === IDHeaderName) continue;
+
+              if (LOGFC_REGEX.test(prop)) {
+                radioOptions.user.DEG.push(prop.replace(LOGFC_REGEX, ''));
+                updatedProperties++;
+                continue;
+              }
+              if (P_VALUE_REGEX.test(prop)) {
+                radioOptions.user.DEG.push(prop);
+                updatedProperties++;
+                continue;
+              }
+              for (const field of [...DISEASE_DEPENDENT_PROPERTIES, ...DISEASE_INDEPENDENT_PROPERTIES]) {
+                if (new RegExp(`^${field}_`, 'i').test(prop)) {
+                  radioOptions.user[field].push(prop.replace(new RegExp(`^${field}_`, 'i'), ''));
+                  updatedProperties++;
+                  break;
+                }
+              }
+            }
+          } else {
+            for (const propertyName of parsedData.meta.fields ?? []) {
+              if (propertyName === IDHeaderName) continue;
+
               let finalPropertyName = propertyName;
               if (kgPropertyOptions[propertyName]) {
                 finalPropertyName = `${propertyName}_file`;
@@ -299,28 +289,22 @@ export function KGFileSheet() {
                 });
               }
 
-              kgPropertyOptions[finalPropertyName] = {
-                targetNodeType,
-                source: 'file',
-              };
+              kgPropertyOptions[finalPropertyName] = { targetNodeType, source: 'file' };
 
               for (const row of parsedData.data) {
-                const geneSymbol = String(row[IDHeaderName]).trim();
-
-                const nodeId = labelToNodeId.get(geneSymbol);
+                const nodeLabel = String(row[IDHeaderName]).trim();
+                const nodeId = labelToNodeId.get(nodeLabel);
                 if (!nodeId) continue;
 
-                if (!nodePropertyData[nodeId]) {
-                  nodePropertyData[nodeId] = {};
-                }
+                if (!nodePropertyData[nodeId]) nodePropertyData[nodeId] = {};
 
                 const value = row[propertyName];
                 const numValue = Number.parseFloat(value);
                 nodePropertyData[nodeId][finalPropertyName] = Number.isNaN(numValue) ? value : numValue;
               }
-            }
 
-            updatedProperties++;
+              updatedProperties++;
+            }
           }
 
           useStore.setState({ universalData, radioOptions });
@@ -368,10 +352,10 @@ export function KGFileSheet() {
       }
     }
 
-    radioOptions.user.Custom_Color = [];
+    radioOptions.user = initRadioOptions();
     for (const nodeId in universalData) {
-      if (universalData[nodeId].user?.Custom_Color) {
-        universalData[nodeId].user.Custom_Color = {};
+      if (universalData[nodeId]?.user) {
+        universalData[nodeId].user = { DEG: {}, OpenTargets: {}, Custom_Color: {}, Druggability: {}, Pathway: {}, TE: {}, OT_Prioritization: {} };
       }
     }
 

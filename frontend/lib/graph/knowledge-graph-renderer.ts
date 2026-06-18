@@ -283,25 +283,24 @@ export function applySmartBorderTreatment(
 
   // Convert array to Set for fast lookups
   const allActiveNodeTypes = new Set(activePropertyNodeTypes);
-  // Apply border treatment to inactive nodeTypes
+  // Active nodeTypes get highlighted border; inactive nodeTypes get faded circles
   graph.updateEachNodeAttributes((_node, attr) => {
     const nodeType = (attr.nodeType as string) || 'Unknown';
 
     if (allActiveNodeTypes.has(nodeType)) {
-      // This nodeType has a property applied - use normal rendering
-      attr.type = 'circle';
-      attr.borderColor = undefined;
-      // Keep existing color (set by color analysis) or restore from map
+      // Active nodeType (e.g. Gene) - highlight with border ring
+      attr.type = 'border';
+      // Use type color as the border ring
+      attr.borderColor = typeColorMap.get(nodeType) || DEFAULT_NODE_COLOR;
+      // Preserve existing property-mapped color; restore only if still faded
       if (!attr.color || attr.color === FADED_NODE_COLOR) {
         attr.color = typeColorMap.get(nodeType) || DEFAULT_NODE_COLOR;
       }
     } else {
-      // This nodeType doesn't have any property - apply border treatment
-      attr.type = 'border';
+      // Inactive nodeType - fade to plain circle
+      attr.type = 'circle';
+      attr.borderColor = undefined;
       attr.color = FADED_NODE_COLOR;
-      // Use original color as border
-      const originalColor = typeColorMap.get(nodeType) || DEFAULT_NODE_COLOR;
-      attr.borderColor = originalColor;
     }
 
     return attr;

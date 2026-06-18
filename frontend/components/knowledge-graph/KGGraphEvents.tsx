@@ -5,7 +5,7 @@ import type EventEmitter from 'events';
 import type Graph from 'graphology';
 import { useEffect, useRef, useState } from 'react';
 import { HIGHLIGHTED_EDGE_COLOR } from '@/lib/data';
-import { FADED_NODE_COLOR, generateTypeColorMap } from '@/lib/graph/knowledge-graph-renderer';
+import { DEFAULT_NODE_COLOR, FADED_NODE_COLOR, generateTypeColorMap } from '@/lib/graph/knowledge-graph-renderer';
 import { useKGStore } from '@/lib/hooks';
 import type { EdgeAttributes, NodeAttributes } from '@/lib/interface';
 import type { SelectionPluginHandle } from '@/lib/plugins/react-sigma-selection';
@@ -25,21 +25,24 @@ const restoreNodeType = (
       attr.type = 'border';
       attr.highlighted = true;
     } else {
-      // Check if border treatment should be applied based on active property node types
       const nodeType = (attr.nodeType as string) || 'Unknown';
-      const shouldHaveBorderTreatment =
-        activePropertyNodeTypes.length > 0 && !activePropertyNodeTypes.includes(nodeType);
+      const typeColorMap = generateTypeColorMap(graph);
 
-      if (shouldHaveBorderTreatment) {
-        // Restore border treatment (faded with colored border)
+      if (activePropertyNodeTypes.length > 0 && activePropertyNodeTypes.includes(nodeType)) {
+        // Active nodeType (e.g. Gene) - restore to highlighted border ring
         attr.type = 'border';
-        attr.color = FADED_NODE_COLOR;
-        // Get original color for border
-        const typeColorMap = generateTypeColorMap(graph);
         attr.borderColor = typeColorMap.get(nodeType) || attr.borderColor;
-      } else {
-        // Normal circle rendering
+        // Preserve existing property-mapped color
+      } else if (activePropertyNodeTypes.length > 0) {
+        // Inactive nodeType - restore to faded circle
         attr.type = 'circle';
+        attr.borderColor = undefined;
+        attr.color = FADED_NODE_COLOR;
+      } else {
+        // No active properties - restore to normal circle with original color
+        attr.type = 'circle';
+        attr.borderColor = undefined;
+        attr.color = typeColorMap.get(nodeType) || DEFAULT_NODE_COLOR;
       }
       attr.highlighted = false;
     }
