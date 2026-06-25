@@ -54,11 +54,11 @@ import { ToolUniverseMcpService } from './tooluniverse-mcp.service';
 @Injectable()
 export class LangGraphService {
 
-  //basic configuration 
-  private modelRegistry: ProviderRegistryProvider<
-    { nvidia: OpenAICompatibleProvider },
-    ':'
-  >;
+	  //basic configuration 
+	  private modelRegistry: ProviderRegistryProvider<
+	    Record<string, OpenAICompatibleProvider>,
+	    ':'
+	  >;
 
   private tavilyClient:
     ReturnType<typeof tavily> | null = null;
@@ -89,19 +89,29 @@ export class LangGraphService {
       });
     }
 
-    this.modelRegistry =
-      createProviderRegistry({
-        nvidia:
-          createOpenAICompatible({
+	    this.modelRegistry =
+	      createProviderRegistry({
+	        nvidia:
+	          createOpenAICompatible({
             name: 'nvidia',
 
             apiKey: nvidiaApiKey,
 
-            baseURL:
-              'https://integrate.api.nvidia.com/v1',
-          }),
-      });
-  }
+	            baseURL:
+	              'https://integrate.api.nvidia.com/v1',
+	          }),
+	        openai:
+	          createOpenAICompatible({
+	            name: 'openai',
+	            apiKey:
+	              this.configService.get<string>(
+	                'OPENAI_API_KEY',
+	              ),
+	            baseURL:
+	              'https://api.openai.com/v1',
+	          }),
+	      });
+	  }
 
   //prompts
 

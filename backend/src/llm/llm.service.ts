@@ -2,11 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   convertToModelMessages,
+  createUIMessageStream,
   createProviderRegistry,
-  ModelMessage,
+  generateObject,
+  type ModelMessage,
   ProviderRegistryProvider,
   streamText,
   UIMessage,
+  type UIMessageStreamWriter,
   tool,
   stepCountIs,
 } from 'ai';
@@ -14,12 +17,34 @@ import { z } from 'zod';
 import { PromptDto, DEFAULT_MODEL } from '@/llm/model.constants';
 import { createOpenAICompatible, OpenAICompatibleProvider } from '@ai-sdk/openai-compatible';
 import { tavily } from '@tavily/core';
+import {
+  buildExploreBiomedicalAnswerPrompt,
+  buildExploreBiomedicalRecoveryExtractionPrompt,
+  buildKnowledgeGraphChatSystemPrompt,
+  EXPLORE_BIOMEDICAL_ANSWER_SYSTEM_PROMPT,
+  EXPLORE_BIOMEDICAL_RECOVERY_EXTRACTION_SYSTEM_PROMPT,
+  GENERAL_BIOMEDICAL_CHAT_SYSTEM_PROMPT,
+} from '@/llm/system-prompts';
+import {
+  BiomedicalAnswerSchema,
+  BiomedicalExtractionSchema,
+  type BiomedicalAnswer,
+  type BiomedicalExtraction,
+} from '@/graph-agent/biomedical-answer.contract';
+
+
+type ExploreChatDataParts = {
+  biomedicalAnswer: BiomedicalAnswer;
+};
+
+type ExploreChatUIMessage = UIMessage<never, ExploreChatDataParts>;
+
 
 @Injectable()
 export class LlmService {
 
   //Basic configuration
-  private modelRegistry: ProviderRegistryProvider<{ nvidia: OpenAICompatibleProvider }, ':'>;
+  private modelRegistry: ProviderRegistryProvider<Record<string, OpenAICompatibleProvider>, ':'>;
 
   private tavilyClient: ReturnType<typeof tavily> | null = null;
 
@@ -39,6 +64,11 @@ export class LlmService {
         name: 'nvidia',
         apiKey: this.configService.get<string>('NVIDIA_API_KEY'),
         baseURL: 'https://integrate.api.nvidia.com/v1',
+      }),
+      openai: createOpenAICompatible({
+        name: 'openai',
+        apiKey: this.configService.get<string>('OPENAI_API_KEY'),
+        baseURL: 'https://api.openai.com/v1',
       }),
     });
   }
@@ -492,5 +522,164 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     });
 
     return kgTools;
+  }
+
+  generateExploreResponseStream(promptDto: PromptDto) {
+    const model = (promptDto.model || DEFAULT_MODEL) as `openai:${string}`;
+    const messages = (promptDto.messages as UIMessage[]) ?? [];
+    const query = this.extractLatestUserText(messages);
+
+    return createUIMessageStream<ExploreChatUIMessage>({
+      originalMessages: messages as ExploreChatUIMessage[],
+      execute: async ({ writer }) => {
+        const structuredAnswer = query.length > 0 ? await this.generateExploreBiomedicalAnswer(query, messages, model) : undefined;
+        if (structuredAnswer && this.hasSufficientBiomedicalExtraction(structuredAnswer.answer, structuredAnswer)) {
+          this.writeText(writer, structuredAnswer.answer);
+          writer.write({
+            type: 'data-biomedicalAnswer',
+            id: `biomedical-answer-${Date.now()}`,
+            data: structuredAnswer,
+          });
+          return;
+        }
+
+        const fallback = streamText({
+          model: this.modelRegistry.languageModel(model),
+          system: GENERAL_BIOMEDICAL_CHAT_SYSTEM_PROMPT,
+          messages: convertToModelMessages(messages),
+          temperature: 0,
+          topP: 0.7,
+          maxOutputTokens: 4096,
+          experimental_telemetry: {
+            isEnabled: true,
+            functionId: 'llm-generate-explore-response-fallback',
+          },
+        });
+        writer.merge(fallback.toUIMessageStream<ExploreChatUIMessage>());
+      },
+      onError: (error) => (error instanceof Error ? error.message : 'Explore chat request failed'),
+    });
+  }
+
+  private async generateExploreBiomedicalAnswer(
+    query: string,
+    messages: UIMessage[],
+    model: `openai:${string}`,
+  ) {
+    try {
+      const draftAnswer = this.extractLatestAssistantText(messages);
+      const { object } = await generateObject({
+        model: this.modelRegistry.languageModel(model),
+        schema: BiomedicalAnswerSchema,
+        system: EXPLORE_BIOMEDICAL_ANSWER_SYSTEM_PROMPT,
+        prompt: buildExploreBiomedicalAnswerPrompt(query, draftAnswer),
+        temperature: 0,
+        maxOutputTokens: 1800,
+        experimental_telemetry: {
+          isEnabled: true,
+          functionId: 'llm-generate-explore-biomedical-answer',
+        },
+      });
+      if (this.hasSufficientBiomedicalExtraction(object.answer, object)) {
+        return object;
+      }
+
+      const recovered = await this.recoverBiomedicalExtraction(query, object.answer, model);
+      if (recovered) {
+        const patched = {
+          ...object,
+          entities: recovered.entities,
+          concepts: recovered.concepts,
+        };
+        if (this.hasSufficientBiomedicalExtraction(patched.answer, patched)) {
+          return patched;
+        }
+      }
+
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async recoverBiomedicalExtraction(
+    query: string,
+    answer: string,
+    model: `openai:${string}`,
+  ): Promise<BiomedicalExtraction | undefined> {
+    try {
+      const { object } = await generateObject({
+        model: this.modelRegistry.languageModel(model),
+        schema: BiomedicalExtractionSchema,
+        system: EXPLORE_BIOMEDICAL_RECOVERY_EXTRACTION_SYSTEM_PROMPT,
+        prompt: buildExploreBiomedicalRecoveryExtractionPrompt(query, answer),
+        temperature: 0,
+        maxOutputTokens: 1400,
+        experimental_telemetry: {
+          isEnabled: true,
+          functionId: 'llm-recover-explore-biomedical-extraction',
+        },
+      });
+      return object;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private hasSufficientBiomedicalExtraction(
+    answerText: string,
+    extraction: Pick<BiomedicalAnswer, 'entities' | 'concepts'>,
+  ) {
+    const answerLength = answerText.trim().length;
+    if (extraction.entities.length === 0 && extraction.concepts.length === 0) {
+      return false;
+    }
+    if (answerLength > 500 && extraction.entities.length < 3) {
+      return false;
+    }
+    return true;
+  }
+
+  private extractLatestUserText(messages: UIMessage[]) {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message.role !== 'user') {
+        continue;
+      }
+      const text = message.parts
+        .filter((part): part is Extract<(typeof message.parts)[number], { type: 'text' }> => part.type === 'text')
+        .map((part) => part.text)
+        .join('\n')
+        .trim();
+      if (text.length > 0) {
+        return text;
+      }
+    }
+    return '';
+  }
+
+  private extractLatestAssistantText(messages: UIMessage[]) {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message.role !== 'assistant') {
+        continue;
+      }
+      const text = message.parts
+        .filter((part): part is Extract<(typeof message.parts)[number], { type: 'text' }> => part.type === 'text')
+        .map((part) => part.text)
+        .join('\n')
+        .trim();
+      if (text.length > 0) {
+        return text;
+      }
+    }
+    return undefined;
+  }
+
+  private writeText(writer: UIMessageStreamWriter<ExploreChatUIMessage>, text: string) {
+    const id = `text-${Date.now()}`;
+    writer.write({ type: 'text-start', id });
+    writer.write({ type: 'text-delta', id, delta: text });
+    writer.write({ type: 'text-end', id });
   }
 }

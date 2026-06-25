@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { createZodDto } from 'nestjs-zod';
 
 export const MODEL_DEFINITIONS = {
+  GPT_4_1_MINI: { provider: 'openai', name: 'gpt-4.1-mini' },
+  GPT_4_1: { provider: 'openai', name: 'gpt-4.1' },
+  GPT_4O_MINI: { provider: 'openai', name: 'gpt-4o-mini' },
   GPT_OSS: { provider: 'nvidia', name: 'openai/gpt-oss-120b' },
   LLAMA_3: { provider: 'nvidia', name: 'meta/llama-3.3-70b-instruct' },
   DEEPSEEK_R1: { provider: 'nvidia', name: 'deepseek-ai/deepseek-r1-0528' },

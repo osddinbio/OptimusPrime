@@ -7,6 +7,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { pipeUIMessageStreamToResponse } from 'ai';
 
 import type { Response } from 'express';
 
@@ -176,6 +177,42 @@ export class LlmController {
         captureOutput: true,
 
         endOnExit: true,
+      },
+    )();
+  }
+
+  @Post('explore-chat')
+  @UseGuards(ThrottlerBehindProxyGuard)
+  async streamExploreResponse(@Body() promptDto: PromptDto, @Res() res: Response) {
+    return observe(
+      async () => {
+        try {
+          updateActiveTrace({
+            name: 'llm-explore-chat-request',
+            userId: promptDto.userId,
+            sessionId: promptDto.sessionId,
+            metadata: {
+              model: promptDto.model || DEFAULT_MODEL,
+              messageCount: promptDto.messages?.length || 0,
+            },
+          });
+
+          const result = this.llmService.generateExploreResponseStream(promptDto);
+          return pipeUIMessageStreamToResponse({
+            response: res,
+            stream: result,
+            status: HttpStatus.OK,
+          });
+        } catch (error) {
+          const errorMessage = error instanceof Error ? error.message : 'Failed to generate explore response stream';
+          throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+      },
+      {
+        name: 'handle-llm-explore-chat',
+        captureInput: true,
+        captureOutput: false,
+        endOnExit: false,
       },
     )();
   }
