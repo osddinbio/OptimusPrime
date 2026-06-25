@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Neo4jService } from '@/neo4j/neo4j.service';
 import { RedisService } from '@/redis/redis.service';
@@ -199,10 +199,12 @@ function mapRelationship(relationship: Neo4jRelationship): OptimusEdgeSummary {
 }
 
 @Injectable()
-export class OptimusKgService {
+export class OptimusKgService implements OnModuleInit {
+  private readonly logger = new Logger(OptimusKgService.name);
   private readonly queryTimeoutMs: number;
   private readonly expansionQueryTimeoutMs: number;
   private readonly shortestPathQueryTimeoutMs: number;
+  private readonly database: string;
 
   constructor(
     private readonly neo4jService: Neo4jService,
@@ -212,6 +214,22 @@ export class OptimusKgService {
     this.queryTimeoutMs = this.readTimeout('OPTIMUSKG_QUERY_TIMEOUT_MS', 60000);
     this.expansionQueryTimeoutMs = this.readTimeout('OPTIMUSKG_EXPANSION_QUERY_TIMEOUT_MS', 120000);
     this.shortestPathQueryTimeoutMs = this.readTimeout('OPTIMUSKG_SHORTEST_PATH_TIMEOUT_MS', 30000);
+    this.database = this.configService.get<string>('OPTIMUSKG_NEO4J_DATABASE', 'optimus');
+  }
+
+  async onModuleInit() {
+    const session = this.getSession();
+
+    try {
+      const result = await session.run('CALL db.info() YIELD name RETURN name');
+      const databaseName = String(result.records[0]?.get('name') ?? this.database);
+      this.logger.log(`Connected to Optimus Neo4j database: ${databaseName}`);
+    } catch (error) {
+      this.logger.error(`Optimus Neo4j database connection failed: ${this.database}`);
+      this.logger.error(error);
+    } finally {
+      await this.releaseSession(session);
+    }
   }
 
   private cacheKey(scope: string, input: Record<string, unknown> = {}) {
@@ -251,6 +269,14 @@ export class OptimusKgService {
     }
 
     return 'code' in error && String(error.code) === 'Neo.ClientError.Transaction.TransactionTimedOutClientConfiguration';
+  }
+
+  private getSession() {
+    return this.neo4jService.getSession('READ', this.database);
+  }
+
+  private async releaseSession(session: ReturnType<Neo4jService['getSession']>) {
+    await this.neo4jService.releaseSession(session, 'READ', this.database);
   }
 
   private async runExpansionStep(params: {
@@ -341,7 +367,7 @@ export class OptimusKgService {
       return cached;
     }
 
-    const session = this.neo4jService.getSession();
+    const session = this.getSession();
 
     try {
       const result = await session.run(
@@ -366,7 +392,7 @@ export class OptimusKgService {
       await this.setCachedValue(cacheKey, node, CACHE_TTL_RANDOM_SECONDS);
       return node;
     } finally {
-      await this.neo4jService.releaseSession(session);
+      await this.releaseSession(session);
     }
   }
 
@@ -382,7 +408,7 @@ export class OptimusKgService {
       return cached;
     }
 
-    const session = this.neo4jService.getSession();
+    const session = this.getSession();
     const fulltextQuery = buildFulltextQuery(query);
 
     try {
@@ -454,7 +480,7 @@ export class OptimusKgService {
       await this.setCachedValue(cacheKey, payload, CACHE_TTL_SEARCH_SECONDS);
       return payload;
     } finally {
-      await this.neo4jService.releaseSession(session);
+      await this.releaseSession(session);
     }
   }
 
@@ -481,7 +507,7 @@ export class OptimusKgService {
       return cached;
     }
 
-    const session = this.neo4jService.getSession();
+    const session = this.getSession();
     const fulltextQuery = buildFulltextQuery(primaryQuery);
 
     try {
@@ -628,7 +654,7 @@ export class OptimusKgService {
       await this.setCachedValue(cacheKey, payload, CACHE_TTL_SEARCH_SECONDS);
       return payload;
     } finally {
-      await this.neo4jService.releaseSession(session);
+      await this.releaseSession(session);
     }
   }
 
@@ -639,7 +665,7 @@ export class OptimusKgService {
       return cached;
     }
 
-    const session = this.neo4jService.getSession();
+    const session = this.getSession();
 
     try {
       const countsResult = await session.run('MATCH (n:Entity) RETURN count(n) AS nodeCount');
@@ -666,7 +692,7 @@ export class OptimusKgService {
       await this.setCachedValue(cacheKey, payload, CACHE_TTL_STATS_SECONDS);
       return payload;
     } finally {
-      await this.neo4jService.releaseSession(session);
+      await this.releaseSession(session);
     }
   }
 
@@ -677,7 +703,7 @@ export class OptimusKgService {
       return cached;
     }
 
-    const session = this.neo4jService.getSession();
+    const session = this.getSession();
 
     try {
       const result = await session.run(
@@ -699,7 +725,7 @@ export class OptimusKgService {
       await this.setCachedValue(cacheKey, payload, CACHE_TTL_NODE_DETAILS_SECONDS);
       return payload;
     } finally {
-      await this.neo4jService.releaseSession(session);
+      await this.releaseSession(session);
     }
   }
 
@@ -711,7 +737,7 @@ export class OptimusKgService {
     relationshipTypes: string[] = [],
     nodeTypes: string[] = [],
   ): Promise<SerializedGraphPayload> {
-    const session = this.neo4jService.getSession();
+    const session = this.getSession();
     const boundedRadius = clampInteger(radius, 1, MAX_SUBGRAPH_RADIUS);
     const boundedDegreeLimit = clampInteger(degreeLimit, 1, DEFAULT_DEGREE_LIMIT);
     const boundedMaxNodes = clampInteger(maxNodes, 1, DEFAULT_SUBGRAPH_HARD_LIMIT);
@@ -822,7 +848,7 @@ export class OptimusKgService {
         truncated,
       });
     } finally {
-      await this.neo4jService.releaseSession(session);
+      await this.releaseSession(session);
     }
   }
 
@@ -910,7 +936,7 @@ export class OptimusKgService {
     relationshipTypes: string[] = [],
     nodeTypes: string[] = [],
   ): Promise<{ found: boolean; graph: SerializedGraphPayload }> {
-    const session = this.neo4jService.getSession();
+    const session = this.getSession();
     const boundedMaxDepth = clampInteger(maxDepth, 1, 12);
 
     try {
@@ -953,7 +979,7 @@ export class OptimusKgService {
         }),
       };
     } finally {
-      await this.neo4jService.releaseSession(session);
+      await this.releaseSession(session);
     }
   }
 

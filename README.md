@@ -182,8 +182,10 @@ A complete changelog can be found on [website](https://tbep.missouri.edu/docs/CH
    # For production, use
    docker compose up -d --build
    docker exec -it neo4j neo4j-admin database load --from-path=/var/lib/neo4j/import/ tbep
+   docker exec -it neo4j neo4j-admin database load --from-path=/var/lib/neo4j/import/ optimus
    # Change the username (default username is neo4j) and password
    docker exec -it neo4j cypher-shell -u neo4j -p $NEO4J_PASSWORD "CREATE DATABASE tbep; START DATABASE tbep;"
+   docker exec -it neo4j cypher-shell -u neo4j -p $NEO4J_PASSWORD "CREATE DATABASE optimus; START DATABASE optimus;"
    ```
 
    > NOTE: To dump the database for data migration. Use this command:
@@ -191,8 +193,10 @@ A complete changelog can be found on [website](https://tbep.missouri.edu/docs/CH
    > ```bash
    > # First, stop the database
    > docker compose exec -it neo4j cypher-shell -u neo4j -p $NEO4J_PASSWORD "STOP DATABASE tbep;"
-   > # Dump the database
+   > docker compose exec -it neo4j cypher-shell -u neo4j -p $NEO4J_PASSWORD "STOP DATABASE optimus;"
+   > # Dump the databases
    > docker exec -it neo4j neo4j-admin database dump tbep --to-path=/var/lib/neo4j/import/backups
+   > docker exec -it neo4j neo4j-admin database dump optimus --to-path=/var/lib/neo4j/import/backups
    > ```
 
 6. Once, data is seeded successfully and database is online. Restart the neo4j service.
@@ -278,8 +282,10 @@ For more information of backend and frontend, refer to the respective README fil
 1. Export the database dump from the database.
 
    ```bash
-   # Dump the database
+   # Dump tbep
    docker exec -it neo4j neo4j-admin database dump --overwrite-destination --to-path=/var/lib/neo4j/import/data/backup tbep
+   # Dump optimus
+   docker exec -it neo4j neo4j-admin database dump --overwrite-destination --to-path=/var/lib/neo4j/import/data/backup optimus
    ```
 
 Now, the database dump is available in the [backup](./scripts/data/backup) folder. If there's already a dump file present, it will overwrite it. It's better to rename the existing dump file before exporting the data in case something goes wrong, you do not lose the data. This dump file is now ready to be imported into another database.
@@ -287,14 +293,17 @@ Now, the database dump is available in the [backup](./scripts/data/backup) folde
 2. The database dump can be imported into another database using the following command.
 
    ```bash
-   # First, make the database offline
+   # First, make the databases offline
    docker exec -it neo4j cypher-shell -u neo4j -p $NEO4J_PASSWORD "STOP DATABASE tbep;"
-   # Now, you can import the database dump
+   docker exec -it neo4j cypher-shell -u neo4j -p $NEO4J_PASSWORD "STOP DATABASE optimus;"
+   # Now, you can import the database dumps
    docker exec -it neo4j neo4j-admin database load --overwrite-destination --from-path=/var/lib/neo4j/import/data/backup tbep
+   docker exec -it neo4j neo4j-admin database load --overwrite-destination --from-path=/var/lib/neo4j/import/data/backup optimus
    # Now, restart the container
    docker compose down neo4j && docker compose up -d neo4j
-   # Now, you can start the database
+   # Now, you can start the databases
    docker exec -it neo4j cypher-shell -u neo4j -p $NEO4J_PASSWORD "CREATE DATABASE tbep IF NOT EXISTS; START DATABASE tbep;"
+   docker exec -it neo4j cypher-shell -u neo4j -p $NEO4J_PASSWORD "CREATE DATABASE optimus IF NOT EXISTS; START DATABASE optimus;"
    ```
 
    > 💡 **NOTE**  
