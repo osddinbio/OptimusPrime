@@ -32,6 +32,8 @@ import { z } from 'zod';
 import {
   PromptDto,
   DEFAULT_MODEL,
+  MODEL_IDS,
+  type ModelId,
 } from './model.constants';
 
 import {
@@ -63,20 +65,18 @@ export class LangGraphService {
   private tavilyClient:
     ReturnType<typeof tavily> | null = null;
 
-  constructor(
-    private configService: ConfigService,
-    private readonly toolUniverseMcpService: ToolUniverseMcpService,
-  ) {
-    const nvidiaApiKey =
-      this.configService.get<string>(
-        'NVIDIA_API_KEY',
-      );
-
-    if (!nvidiaApiKey) {
-      throw new Error(
-        'NVIDIA_API_KEY is not configured',
-      );
-    }
+	  constructor(
+	    private configService: ConfigService,
+	    private readonly toolUniverseMcpService: ToolUniverseMcpService,
+	  ) {
+	    const nvidiaApiKey =
+	      this.configService.get<string>(
+	        'NVIDIA_API_KEY',
+	      );
+	    const openAiApiKey =
+	      this.configService.get<string>(
+	        'OPENAI_API_KEY',
+	      );
 
     const tavilyApiKey =
       this.configService.get<string>(
@@ -89,29 +89,34 @@ export class LangGraphService {
       });
     }
 
-	    this.modelRegistry =
-	      createProviderRegistry({
-	        nvidia:
-	          createOpenAICompatible({
-            name: 'nvidia',
+	    const providers: Record<
+	      string,
+	      OpenAICompatibleProvider
+	    > = {
+	      openai:
+	        createOpenAICompatible({
+	          name: 'openai',
+	          apiKey: openAiApiKey,
+	          baseURL:
+	            'https://api.openai.com/v1',
+	        }),
+	    };
 
-            apiKey: nvidiaApiKey,
+	    if (nvidiaApiKey) {
+	      providers.nvidia =
+	        createOpenAICompatible({
+	          name: 'nvidia',
+	          apiKey: nvidiaApiKey,
+	          baseURL:
+	            'https://integrate.api.nvidia.com/v1',
+	        });
+	    }
 
-	            baseURL:
-	              'https://integrate.api.nvidia.com/v1',
-	          }),
-	        openai:
-	          createOpenAICompatible({
-	            name: 'openai',
-	            apiKey:
-	              this.configService.get<string>(
-	                'OPENAI_API_KEY',
-	              ),
-	            baseURL:
-	              'https://api.openai.com/v1',
-	          }),
-	      });
-	  }
+		    this.modelRegistry =
+		      createProviderRegistry(
+		        providers,
+		      );
+		  }
 
   //prompts
 
@@ -130,7 +135,7 @@ private readonly KG_PLANNING_PROMPT =KG_PLANNING_PROMPT;
 //helper functions
 
   private toProviderModelName(
-    modelId: `nvidia:${string}`,
+    modelId: `${string}:${string}`,
   ): string {
     const [provider, model] =
       modelId.split(':');
@@ -143,7 +148,7 @@ private readonly KG_PLANNING_PROMPT =KG_PLANNING_PROMPT;
   }
 
   private createLangChainModel(
-    modelId: `nvidia:${string}`,
+    modelId: `openai:${string}`,
   ) {
     return new ChatOpenAI({
       model:
@@ -153,16 +158,26 @@ private readonly KG_PLANNING_PROMPT =KG_PLANNING_PROMPT;
 
       apiKey:
         this.configService.get<string>(
-          'NVIDIA_API_KEY',
+          'OPENAI_API_KEY',
         ),
 
       configuration: {
         baseURL:
-          'https://integrate.api.nvidia.com/v1',
+          'https://api.openai.com/v1',
       },
 
       temperature: 0.1,
     });
+  }
+
+  private resolveKgModel(
+    model?: string | ModelId,
+  ): `openai:${string}` {
+    return model?.startsWith(
+      'openai:',
+    )
+      ? (model as `openai:${string}`)
+      : MODEL_IDS.GPT_4_1_MINI;
   }
 
   private normalizeMessageContent(
@@ -538,9 +553,10 @@ ${nodes}
         model?: string;
       };
 
-    const modelId =
-      (request.model ||
-        DEFAULT_MODEL) as `nvidia:${string}`;
+	    const modelId =
+	      this.resolveKgModel(
+	        request.model,
+	      );
 
     const model =
       this.createLangChainModel(
@@ -643,9 +659,10 @@ ${nodes}
         messages?: UIMessage[];
       };
 
-    const modelId =
-      (request.model ||
-        DEFAULT_MODEL) as `nvidia:${string}`;
+	    const modelId =
+	      this.resolveKgModel(
+	        request.model,
+	      );
 
     const tools = {
       ...this.generateKGTools(),

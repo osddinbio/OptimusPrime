@@ -230,7 +230,7 @@ export function KnowledgeGraphTab() {
       });
 
       // Navigate to knowledge graph visualization
-      router.push('/knowledge-graph');
+      router.push('/knowledge-graph-optimus');
     } catch (parseError) {
       console.error('Parse error:', parseError);
       toast.error('Failed to parse graph', {

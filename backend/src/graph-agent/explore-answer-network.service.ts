@@ -423,6 +423,7 @@ export class ExploreAnswerNetworkService {
     return {
       sessionId,
       preparationId: stored.preparationId,
+      graph,
       graphEvidence: evidenceBundle,
       graphActions,
       graphState: nextState,

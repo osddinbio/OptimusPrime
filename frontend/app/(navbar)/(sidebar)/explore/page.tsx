@@ -1,12 +1,17 @@
 'use client';
 
 import { Network, Search } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 
-import { Chat } from '@/components/chat';
-import { SearchTab, UploadTab } from '@/components/explore';
+import { KnowledgeGraphTab, SearchTab, UploadTab } from '@/components/explore';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { KnowledgeGraphTabOptimus } from '@/components/explore/KnowledgeGraphTabOptimus';
+
+const ExploreKGChat = dynamic(() => import('@/components/chat/ExploreKGChat').then((module) => module.ExploreKGChat), {
+  ssr: false,
+});
 
 function ExploreContent() {
   const searchParams = useSearchParams();
@@ -64,12 +69,17 @@ function ExploreContent() {
           </Tabs>
 
           <div className='mt-4 h-[648px] xl:hidden'>
-            <Chat />
+            <ExploreKGChat />
           </div>
+          
         </div>
         <div className='sticky top-4 hidden h-[648px] flex-col xl:flex'>
-          <Chat />
+          <div className='mt-4 h-[648px]'>
+            <KnowledgeGraphTabOptimus />
+          </div>
+          <ExploreKGChat />
         </div>
+        
       </div>
     </div>
   );

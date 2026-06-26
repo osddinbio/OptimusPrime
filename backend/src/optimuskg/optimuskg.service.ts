@@ -23,12 +23,12 @@ export interface OptimusEdgeSummary {
   properties: Record<string, unknown>;
 }
 
-interface SerializedNode {
+export interface SerializedNode {
   key: string;
   attributes: Record<string, unknown>;
 }
 
-interface SerializedEdge {
+export interface SerializedEdge {
   key: string;
   source: string;
   target: string;

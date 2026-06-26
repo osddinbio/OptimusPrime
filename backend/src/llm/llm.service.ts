@@ -14,7 +14,7 @@ import {
   stepCountIs,
 } from 'ai';
 import { z } from 'zod';
-import { PromptDto, DEFAULT_MODEL } from '@/llm/model.constants';
+import { PromptDto, DEFAULT_MODEL, MODEL_IDS, type ModelId } from '@/llm/model.constants';
 import { createOpenAICompatible, OpenAICompatibleProvider } from '@ai-sdk/openai-compatible';
 import { tavily } from '@tavily/core';
 import {
@@ -525,7 +525,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
   }
 
   generateExploreResponseStream(promptDto: PromptDto) {
-    const model = (promptDto.model || DEFAULT_MODEL) as `openai:${string}`;
+    const model = this.resolveExploreModel(promptDto.model as ModelId | undefined);
     const messages = (promptDto.messages as UIMessage[]) ?? [];
     const query = this.extractLatestUserText(messages);
 
@@ -624,6 +624,10 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     } catch {
       return undefined;
     }
+  }
+
+  private resolveExploreModel(model?: ModelId): `openai:${string}` {
+    return model?.startsWith('openai:') ? (model as `openai:${string}`) : MODEL_IDS.GPT_4_1_MINI;
   }
 
   private hasSufficientBiomedicalExtraction(

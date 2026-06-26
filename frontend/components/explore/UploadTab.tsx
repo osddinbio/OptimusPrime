@@ -95,7 +95,7 @@ export function UploadTab() {
           await transactionDone;
 
           toast.success('Knowledge graph uploaded successfully');
-          window.open('/knowledge-graph', '_blank');
+          window.open('/knowledge-graph-optimus', '_blank');
           return;
         } catch (error) {
           toast.error(error instanceof Error ? error.message : 'Failed to parse graph');

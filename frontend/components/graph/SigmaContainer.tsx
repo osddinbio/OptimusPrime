@@ -13,7 +13,7 @@ import React, { Suspense, useEffect } from 'react';
 import type Sigma from 'sigma';
 import { drawDiscNodeHover, EdgeLineProgram, NodeCircleProgram } from 'sigma/rendering';
 import { DEFAULT_EDGE_COLOR } from '@/lib/data';
-import { NodeGradientProgram } from '@/lib/graph';
+import NodeGradientProgram from '@/lib/graph/NodeGradientProgram';
 import type { EdgeAttributes, NodeAttributes } from '@/lib/interface';
 import { NetworkSelectionToolbar } from '../right-panel';
 import {
