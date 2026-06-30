@@ -12,10 +12,10 @@ export function KnowledgeGraphTabOptimus() {
 
   return (
     <div className='space-y-6'>
-      <div className='rounded-lg border border-sky-100 bg-white p-6 shadow-md'>
+      <div className='rounded-lg border border-teal-100 bg-white p-6 shadow-md'>
         <div className='flex flex-col gap-4 md:flex-row md:items-center md:justify-between'>
           <div>
-            <h3 className='flex items-center gap-2 font-semibold text-lg text-sky-900'>
+            <h3 className='flex items-center gap-2 font-semibold text-lg text-teal-900'>
               <DatabaseIcon className='size-5' />
               Open Knowledge Graph Explorer
             </h3>
@@ -23,7 +23,7 @@ export function KnowledgeGraphTabOptimus() {
               Open the live knowledge graph workspace directly and explore the loaded OptimusKG data.
             </p>
           </div>
-          <Button type='button' onClick={() =>window.open('/knowledge-graph-optimus', '_blank', 'noopener,noreferrer')} className='bg-sky-700 hover:bg-sky-800'>
+          <Button type='button' onClick={() =>window.open('/knowledge-graph-optimus', '_blank', 'noopener,noreferrer')} className='bg-teal-600 text-white hover:bg-teal-700'>
             Open KG
             <ArrowRightIcon className='size-4' />
           </Button>

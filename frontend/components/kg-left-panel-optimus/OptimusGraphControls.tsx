@@ -481,24 +481,24 @@ export function OptimusGraphControls() {
     }
 
     return (
-      <div className='rounded border border-sky-100 bg-white p-2'>
+      <div className='rounded border border-gray-200 bg-white p-2'>
         {loading ? (
-          <div className='flex items-center text-[11px] text-slate-500'>
+          <div className='flex items-center text-[11px] text-gray-500'>
             <Spinner size='small' />
             <span className='ml-2'>Searching nodes...</span>
           </div>
         ) : results.length > 0 ? (
-          <ScrollArea className='h-24'>
-            <div className='space-y-1 pr-2'>
+          <ScrollArea className='h-24 [&_[data-slot=scroll-area-scrollbar]]:hidden'>
+            <div className='space-y-1'>
               {results.map((result) => (
                 <button
                   type='button'
                   key={`${field}-${result.id}`}
-                  className='w-full rounded border border-slate-100 px-2 py-1 text-left text-[11px] transition hover:border-sky-200 hover:bg-sky-50'
+                  className='w-full rounded border border-gray-100 px-2 py-1 text-left text-[11px] transition hover:border-gray-200 hover:bg-gray-50'
                   onClick={() => handlePathNodeSelect(field, result)}
                 >
-                  <div className='truncate font-medium text-slate-900'>{result.displayName}</div>
-                  <div className='truncate text-slate-500'>
+                  <div className='truncate font-medium text-gray-900'>{result.displayName}</div>
+                  <div className='truncate text-gray-500'>
                     {result.typeName} - {result.id}
                   </div>
                 </button>
@@ -506,18 +506,18 @@ export function OptimusGraphControls() {
             </div>
           </ScrollArea>
         ) : (
-          <div className='text-[11px] text-slate-500'>No matching nodes found.</div>
+          <div className='text-[11px] text-gray-500'>No matching nodes found.</div>
         )}
       </div>
     );
   }
 
   return (
-    <div className='mb-3 rounded-lg border border-sky-200 bg-sky-50 p-3'>
+    <div className='mb-4 flex flex-col rounded-xl border border-gray-100 bg-white/95 p-4 shadow-md backdrop-blur-sm'>
       <div className='mb-3 flex items-start justify-between gap-2'>
         <div>
-          <div className='flex items-center gap-2 font-semibold text-sky-950 text-sm'>
-            <DatabaseIcon className='size-4' />
+          <div className='flex items-center gap-2 font-bold text-gray-800 text-sm tracking-tight'>
+            <DatabaseIcon className='size-4 text-gray-500' />
             OptimusKG Data
           </div>
         </div>
@@ -527,7 +527,7 @@ export function OptimusGraphControls() {
             type='button'
             size='icon'
             variant='ghost'
-            className='size-7 text-sky-900'
+            className='size-7 transition-transform hover:scale-105 active:scale-95'
             onClick={() => setCollapsed((value) => !value)}
           >
             {collapsed ? <ChevronDownIcon className='size-4' /> : <ChevronUpIcon className='size-4' />}
@@ -536,57 +536,61 @@ export function OptimusGraphControls() {
       </div>
 
       {!collapsed && stats && (
-        <div className='mb-3 space-y-3 text-xs'>
+        <div className='mb-4 space-y-3'>
           <div className='grid grid-cols-2 gap-2'>
-            <div className='rounded border border-sky-100 bg-white px-2 py-1'>
-              <div className='text-sky-700'>Nodes</div>
-              <div className='font-semibold text-sky-950'>{stats.nodeCount.toLocaleString()}</div>
+            <div className='rounded-lg border border-gray-100 bg-gradient-to-br from-gray-50 to-white px-3 py-2 shadow-xs transition-all hover:border-gray-200 hover:shadow-sm'>
+              <div className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-0.5'>Nodes</div>
+              <div className='text-sm font-bold text-gray-900'>{stats.nodeCount.toLocaleString()}</div>
             </div>
-            <div className='rounded border border-sky-100 bg-white px-2 py-1'>
-              <div className='text-sky-700'>Edges</div>
-              <div className='font-semibold text-sky-950'>{stats.edgeCount.toLocaleString()}</div>
+            <div className='rounded-lg border border-gray-100 bg-gradient-to-br from-gray-50 to-white px-3 py-2 shadow-xs transition-all hover:border-gray-200 hover:shadow-sm'>
+              <div className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-0.5'>Edges</div>
+              <div className='text-sm font-bold text-gray-900'>{stats.edgeCount.toLocaleString()}</div>
             </div>
-            <div className='rounded border border-sky-100 bg-white px-2 py-1'>
-              <div className='text-sky-700'>Node Types</div>
-              <div className='font-semibold text-sky-950'>{stats.nodeTypes.length.toLocaleString()}</div>
+            <div className='rounded-lg border border-gray-100 bg-gradient-to-br from-gray-50 to-white px-3 py-2 shadow-xs transition-all hover:border-gray-200 hover:shadow-sm'>
+              <div className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-0.5'>Node Types</div>
+              <div className='text-sm font-bold text-gray-900'>{stats.nodeTypes.length.toLocaleString()}</div>
             </div>
-            <div className='rounded border border-sky-100 bg-white px-2 py-1'>
-              <div className='text-sky-700'>Relation Types</div>
-              <div className='font-semibold text-sky-950'>{stats.relationshipTypes.length.toLocaleString()}</div>
+            <div className='rounded-lg border border-gray-100 bg-gradient-to-br from-gray-50 to-white px-3 py-2 shadow-xs transition-all hover:border-gray-200 hover:shadow-sm'>
+              <div className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-0.5'>Relation Types</div>
+              <div className='text-sm font-bold text-gray-900'>{stats.relationshipTypes.length.toLocaleString()}</div>
             </div>
           </div>
 
-          <div className='rounded border border-sky-100 bg-white p-2'>
-            <div className='mb-2 flex items-center justify-between text-[11px]'>
-              <span className='font-semibold text-sky-950'>Node Type Breakdown</span>
-              <span className='text-sky-700'>{stats.nodeTypes.length}</span>
+          <div className='rounded-xl border border-gray-100 bg-gray-50/50 p-3 shadow-xs'>
+            <div className='mb-3 flex items-center justify-between'>
+              <span className='font-bold text-gray-800 text-[11px] uppercase tracking-wider'>Node Type Breakdown</span>
+              <span className='rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-gray-500 shadow-xs border border-gray-100'>{stats.nodeTypes.length}</span>
             </div>
-            <ScrollArea className='h-28 pr-2'>
+            <ScrollArea className='h-28 [&_[data-slot=scroll-area-scrollbar]]:hidden'>
               <div className='space-y-1'>
                 {stats.nodeTypes.map((nodeType) => (
-                  <div key={`${nodeType.typeCode}-${nodeType.typeName}`} className='flex items-center justify-between gap-2 rounded border border-slate-100 px-2 py-1'>
-                    <div className='min-w-0'>
-                      <div className='truncate font-medium text-slate-900'>{nodeType.typeName}</div>
-                      <div className='truncate text-slate-500'>{nodeType.typeCode}</div>
+                  <div key={`${nodeType.typeCode}-${nodeType.typeName}`} className='flex items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-1.5 transition-all hover:bg-white hover:border-gray-100 hover:shadow-xs'>
+                    <div className='min-w-0 flex flex-col'>
+                      <div className='truncate text-[11px] font-medium text-gray-900'>{nodeType.typeName}</div>
+                      <div className='truncate text-[9px] uppercase tracking-wider text-gray-400'>{nodeType.typeCode}</div>
                     </div>
-                    <div className='shrink-0 font-semibold text-sky-900'>{nodeType.count.toLocaleString()}</div>
+                    <div className='shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-700'>
+                      {nodeType.count.toLocaleString()}
+                    </div>
                   </div>
                 ))}
               </div>
             </ScrollArea>
           </div>
 
-          <div className='rounded border border-sky-100 bg-white p-2'>
-            <div className='mb-2 flex items-center justify-between text-[11px]'>
-              <span className='font-semibold text-sky-950'>Relationship Breakdown</span>
-              <span className='text-sky-700'>{stats.relationshipTypes.length}</span>
+          <div className='rounded-xl border border-gray-100 bg-gray-50/50 p-3 shadow-xs'>
+            <div className='mb-3 flex items-center justify-between'>
+              <span className='font-bold text-gray-800 text-[11px] uppercase tracking-wider'>Relationship Breakdown</span>
+              <span className='rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-gray-500 shadow-xs border border-gray-100'>{stats.relationshipTypes.length}</span>
             </div>
-            <ScrollArea className='h-24 pr-2'>
+            <ScrollArea className='h-24 [&_[data-slot=scroll-area-scrollbar]]:hidden'>
               <div className='space-y-1'>
                 {stats.relationshipTypes.map((relation) => (
-                  <div key={relation.relation} className='flex items-center justify-between gap-2 rounded border border-slate-100 px-2 py-1'>
-                    <div className='truncate font-medium text-slate-900'>{relation.relation}</div>
-                    <div className='shrink-0 font-semibold text-sky-900'>{relation.count.toLocaleString()}</div>
+                  <div key={relation.relation} className='flex items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-1.5 transition-all hover:bg-white hover:border-gray-100 hover:shadow-xs'>
+                    <div className='truncate text-[11px] font-medium text-gray-900'>{relation.relation}</div>
+                    <div className='shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-bold text-gray-700'>
+                      {relation.count.toLocaleString()}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -596,77 +600,77 @@ export function OptimusGraphControls() {
       )}
 
       {!collapsed && statsError && (
-        <div className='mb-3 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-900'>
+        <div className='mb-3 rounded border border-red-100 bg-red-50 px-2 py-1 text-[11px] text-red-700'>
           Stats unavailable: {statsError}
         </div>
       )}
 
       {(
         <>
-      <div className='grid grid-cols-3 gap-2'>
-        <div>
-          <Label className='text-[11px]'>Radius</Label>
-          <Input value={radius} onChange={(e) => setRadius(e.target.value)} className='h-8 bg-white text-xs' />
+      <div className='flex flex-wrap gap-2'>
+        <div className='flex-1 min-w-[60px] space-y-1'>
+          <Label className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider'>Radius</Label>
+          <Input value={radius} onChange={(e) => setRadius(e.target.value)} className='h-8 text-xs border-gray-200 bg-transparent w-full' />
         </div>
-        <div>
-          <Label className='text-[11px]'>Max Nodes</Label>
-          <Input value={maxNodes} onChange={(e) => setMaxNodes(e.target.value)} className='h-8 bg-white text-xs' />
+        <div className='flex-1 min-w-[60px] space-y-1'>
+          <Label className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider'>Max Nodes</Label>
+          <Input value={maxNodes} onChange={(e) => setMaxNodes(e.target.value)} className='h-8 text-xs border-gray-200 bg-transparent w-full' />
         </div>
-        <div>
-          <Label className='text-[11px]'>Degree Limit</Label>
+        <div className='flex-1 min-w-[70px] space-y-1'>
+          <Label className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider'>Degree</Label>
           <Input
             value={degreeLimit}
             onChange={(e) => setDegreeLimit(e.target.value)}
-            className='h-8 bg-white text-xs'
+            className='h-8 text-xs border-gray-200 bg-transparent w-full'
           />
         </div>
       </div>
-      <p className='mt-2 text-[11px] text-sky-800'>
+      <p className='mt-2 text-[10px] text-gray-500 leading-tight'>
         Safety caps: radius {MAX_RADIUS}, max nodes {MAX_NODES.toLocaleString()}, degree limit {MAX_DEGREE_LIMIT}.
       </p>
 
-      <div className='mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3'>
+      <div className='mt-3 flex flex-wrap gap-2'>
         <Button
           size='sm'
-          className='min-w-0 justify-center bg-sky-700 px-2 text-[11px] hover:bg-sky-800'
+          className='flex-1 min-w-[70px] justify-center px-2 text-[11px]'
           onClick={handleRandomLoad}
           disabled={working}
         >
-          <ShuffleIcon className='size-3' />
+          <ShuffleIcon className='size-3 mr-1' />
           Random
         </Button>
         <Button
           size='sm'
           variant='outline'
-          className='min-w-0 justify-center bg-white px-2 text-[11px]'
+          className='flex-1 min-w-[70px] justify-center px-2 text-[11px]'
           onClick={() => void handleExpandSelected()}
           disabled={working || selectedNodes.length === 0}
         >
-          <GitBranchPlusIcon className='size-3' />
+          <GitBranchPlusIcon className='size-3 mr-1' />
           Expand
         </Button>
         <Button
           size='sm'
-          variant='outline'
-          className='min-w-0 justify-center bg-white px-2 text-[11px]'
+          variant='destructive'
+          className='flex-1 min-w-[70px] justify-center px-2 text-[11px]'
           onClick={handleClearNetwork}
           disabled={working}
         >
-          <Trash2Icon className='size-3' />
+          <Trash2Icon className='size-3 mr-1' />
           Clear
         </Button>
       </div>
 
       {selectedNodes.length === 2 && (
-        <div className='mt-3 rounded border border-sky-200 bg-white px-3 py-2 text-[11px] text-sky-950'>
+        <div className='mt-3 rounded border border-gray-200 bg-white px-3 py-2 text-[11px] text-gray-800'>
           <div className='font-medium'>Two nodes selected</div>
-          <div className='mt-1 text-sky-800'>
+          <div className='mt-1 text-gray-500'>
             Suggestion: load the shortest path between <span className='font-medium'>{selectedNodes[0]}</span> and{' '}
             <span className='font-medium'>{selectedNodes[1]}</span>.
           </div>
           <Button
             size='sm'
-            className='mt-2 h-7 bg-sky-700 px-2 text-[11px] hover:bg-sky-800'
+            className='mt-2 h-7 px-2 text-[11px]'
             onClick={() => {
               setPathSourceId(selectedNodes[0]);
               setPathTargetId(selectedNodes[1]);
@@ -680,27 +684,31 @@ export function OptimusGraphControls() {
         </div>
       )}
 
-      <div className='mt-4 space-y-2'>
-        <Label className='text-[11px]'>Search OptimusKG Nodes</Label>
-        <div className='flex gap-2'>
-          <Input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder='Start typing a gene, disease, drug, pathway, or entity ID...'
-            className='h-8 bg-white text-xs'
-          />
-          <Button size='sm' variant='outline' className='bg-white' onClick={handleSearch} disabled={searchLoading}>
-            <SearchIcon className='size-3' />
+      <div className='mt-5 space-y-3 rounded border border-gray-200 bg-white p-3 shadow-sm'>
+        <div className='flex items-center gap-2 font-semibold text-gray-800 text-[11px]'>
+          <SearchIcon className='size-3 text-gray-600' />
+          Search OptimusKG Nodes
+        </div>
+        <div className='flex flex-wrap gap-2'>
+          <div className='min-w-[140px] flex-1'>
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder='ID, Gene, Disease...'
+              className='h-8 text-xs border-gray-200 bg-transparent w-full'
+            />
+          </div>
+          <Button size='sm' variant='outline' className='h-8 bg-white' onClick={handleSearch} disabled={searchLoading}>
             Search
           </Button>
         </div>
-        <p className='text-[11px] text-sky-800'>Suggestions appear while you type. Click a result to load its connected neighborhood.</p>
+        <p className='text-[10px] text-gray-500 leading-tight'>Suggestions appear while you type. Click a result to load its connected neighborhood.</p>
       </div>
 
       {searchQuery.trim().length >= 2 && (
-        <ScrollArea className='mt-2 h-36 rounded border border-sky-100 bg-white p-2'>
+        <ScrollArea className='mt-2 h-36 rounded border border-gray-200 bg-white p-2 [&_[data-slot=scroll-area-scrollbar]]:hidden'>
           {searchLoading ? (
-            <div className='flex h-full items-center justify-center text-xs text-slate-500'>
+            <div className='flex h-full items-center justify-center text-xs text-gray-500'>
               <Spinner size='small' />
               <span className='ml-2'>Searching OptimusKG...</span>
             </div>
@@ -712,7 +720,7 @@ export function OptimusGraphControls() {
                   role='button'
                   tabIndex={0}
                   aria-disabled={working}
-                  className='w-full cursor-pointer rounded border border-slate-100 bg-slate-50 p-2 text-left text-xs transition hover:border-sky-200 hover:bg-sky-50'
+                  className='w-full cursor-pointer rounded border border-gray-100 bg-slate-50 p-2 text-left text-xs transition hover:border-gray-200 hover:bg-gray-50'
                   onClick={() => {
                     if (!working) {
                       void handleSuggestionSelect(result);
@@ -725,19 +733,19 @@ export function OptimusGraphControls() {
                     }
                   }}
                 >
-                  <div className='font-medium text-slate-900'>{result.displayName}</div>
-                  <div className='text-slate-500'>
+                  <div className='font-medium text-gray-900'>{result.displayName}</div>
+                  <div className='text-gray-500'>
                     {result.typeName} - {result.id}
                   </div>
                   {result.matchedOn.length > 0 && (
-                    <div className='mt-1 text-[11px] text-sky-700'>Matched on: {result.matchedOn.join(', ')}</div>
+                    <div className='mt-1 text-[11px] text-gray-500'>Matched on: {result.matchedOn.join(', ')}</div>
                   )}
                   <div className='mt-2 flex flex-wrap gap-2'>
                     <Button
                       type='button'
                       size='sm'
                       variant='outline'
-                      className='h-7 bg-white px-2 text-[11px]'
+                      className='h-7 px-2 text-[11px]'
                       onClick={(event) => {
                         event.stopPropagation();
                         void mergeExpansion([result.id]);
@@ -750,7 +758,7 @@ export function OptimusGraphControls() {
                       type='button'
                       size='sm'
                       variant='outline'
-                      className='h-7 bg-white px-2 text-[11px]'
+                      className='h-7 px-2 text-[11px]'
                       onClick={(event) => {
                         event.stopPropagation();
                         setPathSourceId(result.id);
@@ -762,7 +770,7 @@ export function OptimusGraphControls() {
                       type='button'
                       size='sm'
                       variant='outline'
-                      className='h-7 bg-white px-2 text-[11px]'
+                      className='h-7 px-2 text-[11px]'
                       onClick={(event) => {
                         event.stopPropagation();
                         setPathTargetId(result.id);
@@ -775,48 +783,53 @@ export function OptimusGraphControls() {
               ))}
             </div>
           ) : (
-            <div className='flex h-full items-center justify-center text-center text-xs text-slate-500'>
+            <div className='flex h-full items-center justify-center text-center text-xs text-gray-500'>
               No OptimusKG matches for &quot;{searchQuery.trim()}&quot;.
             </div>
           )}
         </ScrollArea>
       )}
 
-      <div className='mt-4 space-y-2'>
-        <div className='flex items-center gap-2 font-medium text-sky-950 text-xs'>
-          <RouteIcon className='size-3' />
+      {/* <div className='mt-4 space-y-3 rounded border border-gray-200 bg-white p-3 shadow-sm'>
+        <div className='flex items-center gap-2 font-semibold text-gray-800 text-[11px]'>
+          <RouteIcon className='size-3 text-gray-600' />
           Shortest Path
         </div>
-        <div className='space-y-2'>
+        <div className='space-y-1'>
+          <Label className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider block'>Source Node</Label>
           <Input
             value={pathSourceId}
             onChange={(e) => setPathSourceId(e.target.value)}
             placeholder='Search or paste source node ID'
-            className='h-8 bg-white text-xs'
+            className='h-8 text-xs border-gray-200 bg-transparent w-full'
           />
           {renderPathSearchResults('source', pathSourceResults, pathSourceLoading, pathSourceId)}
         </div>
-        <div className='space-y-2'>
+        <div className='space-y-1 mt-2'>
+          <Label className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider block'>Target Node</Label>
           <Input
             value={pathTargetId}
             onChange={(e) => setPathTargetId(e.target.value)}
             placeholder='Search or paste target node ID'
-            className='h-8 bg-white text-xs'
+            className='h-8 text-xs border-gray-200 bg-transparent w-full'
           />
           {renderPathSearchResults('target', pathTargetResults, pathTargetLoading, pathTargetId)}
         </div>
-        <div className='flex gap-2'>
-          <Input
-            value={pathDepth}
-            onChange={(e) => setPathDepth(e.target.value)}
-            placeholder='Max depth'
-            className='h-8 bg-white text-xs'
-          />
-          <Button size='sm' className='bg-sky-700 hover:bg-sky-800' onClick={handleLoadPath} disabled={working}>
+        <div className='flex flex-wrap gap-2 pt-2 items-end'>
+          <div className='w-20'>
+            <Label className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider block mb-1'>Depth</Label>
+            <Input
+              value={pathDepth}
+              onChange={(e) => setPathDepth(e.target.value)}
+              placeholder='Max depth'
+              className='h-8 text-xs border-gray-200 bg-transparent w-full'
+            />
+          </div>
+          <Button size='sm' className='h-8 flex-1' onClick={handleLoadPath} disabled={working}>
             Load Path
           </Button>
         </div>
-      </div>
+      </div> */}
         </>
       )}
     </div>

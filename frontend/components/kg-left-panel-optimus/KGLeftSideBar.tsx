@@ -30,6 +30,7 @@ export function KGLeftSideBar() {
   const [toolName, setToolName] = React.useState<string>('');
   const [toolInput, setToolInput] = React.useState<string>('{}');
   const [toolTesting, setToolTesting] = React.useState<boolean>(false);
+  const [activePropertyTab, setActivePropertyTab] = React.useState<'color' | 'size'>('color');
 
   const handleExport = (format: 'jpeg' | 'json' | 'gexf' | 'graphml' | 'csv') => {
     if (!sigmaInstance) return;
@@ -107,8 +108,8 @@ export function KGLeftSideBar() {
   }
 
   return (
-    <ScrollArea className='flex h-[calc(96vh-1.5px)] flex-col border-r p-2'>
-      <div className='flex gap-2'>
+    <ScrollArea className='flex h-[calc(96vh-1.5px)] flex-col border-r p-2 [&_[data-slot=scroll-area-scrollbar]]:hidden'>
+      <div className='mb-5 flex gap-2'>
         {/* Export dropdown */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -145,14 +146,46 @@ export function KGLeftSideBar() {
 
       <OptimusGraphControls />
 
-      
+      <div className="mb-4 flex flex-col rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+        <Label className="mb-3 text-sm font-bold text-gray-800 tracking-tight">Node Properties</Label>
+
+        <div className="mb-4 flex rounded-lg bg-gray-100 p-1">
+          <button
+            type="button"
+            onClick={() => setActivePropertyTab('color')}
+            className={`flex-1 rounded-md py-1.5 text-xs font-medium transition-all ${activePropertyTab === 'color'
+              ? 'bg-white text-gray-900 shadow-xs'
+              : 'text-gray-500 hover:text-gray-900'
+              }`}
+          >
+            Color
+          </button>
+          <button
+            type="button"
+            onClick={() => setActivePropertyTab('size')}
+            className={`flex-1 rounded-md py-1.5 text-xs font-medium transition-all ${activePropertyTab === 'size'
+              ? 'bg-white text-gray-900 shadow-xs'
+              : 'text-gray-500 hover:text-gray-900'
+              }`}
+          >
+            Size
+          </button>
+        </div>
+
+        <div className="text-sm">
+          {activePropertyTab === 'color' ? (
+            <NodeColorSelector onPropChangeAction={val => handleKGPropChange(val, 'color')} />
+          ) : (
+            <NodeSizeSelector onPropChangeAction={val => handleKGPropChange(val, 'size')} />
+          )}
+        </div>
+      </div>
+
       {/* Common controls */}
       <div className='mb-2 flex flex-col space-y-2'>
         <NodeSearch />
         <KGFileSheet />
       </div>
-
-     
     </ScrollArea>
   );
 }
