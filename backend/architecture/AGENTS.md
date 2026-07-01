@@ -10,3 +10,8 @@
   - runs reusable algorithms only
   - no LLM calls
   - no text generation
+- `GraphValidationService`
+  - validates bounded graph quality after retrieval
+  - can trigger deterministic replanning
+- `FollowUpSuggestionService`
+  - generates grounded follow-up questions from evidence and semantic memory

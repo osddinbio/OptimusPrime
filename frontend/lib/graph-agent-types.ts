@@ -72,6 +72,16 @@ export interface GraphEvidenceAssessment {
   replanAttempts: number;
 }
 
+export interface GraphValidationSummary {
+  passed: boolean;
+  seedRetention: boolean;
+  requestedTypeCoverage: number;
+  connectedNodeCoverage: number;
+  unrelatedNodeRatio: number;
+  reasons: string[];
+  repairHints: string[];
+}
+
 export interface GraphEvidenceBundle {
   query: string;
   resolvedEntities: ResolvedEntity[];
@@ -83,6 +93,8 @@ export interface GraphEvidenceBundle {
   confidenceLabel: GraphEvidenceAssessment['confidenceLabel'];
   provenanceHighlights: string[];
   assessment: GraphEvidenceAssessment;
+  graphValidation?: GraphValidationSummary;
+  followUpSuggestions?: string[];
 }
 
 export type GraphDebugStage =
@@ -95,9 +107,21 @@ export type GraphDebugStage =
   | 'resolution'
   | 'planning'
   | 'retrieval'
+  | 'validation'
   | 'replanning'
   | 'interpretation'
   | 'answer';
+
+export interface ConversationSemanticMemory {
+  currentInvestigation?: string;
+  lastIntent?: string;
+  activeDiseases: string[];
+  activeGenes: string[];
+  activeProteins: string[];
+  activeDrugs: string[];
+  activePathways: string[];
+  topicalConcepts: string[];
+}
 
 export type GraphDebugStatus = 'info' | 'success' | 'warning';
 
@@ -129,6 +153,7 @@ export interface ConversationGraphState {
   selectedEdgeIds: string[];
   visibleNodeIds: string[];
   visibleEdgeIds: string[];
+  memory?: ConversationSemanticMemory;
   updatedAt: string;
 }
 

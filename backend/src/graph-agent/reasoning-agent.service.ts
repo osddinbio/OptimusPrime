@@ -9,10 +9,12 @@ import { createOpenAICompatible, type OpenAICompatibleProvider } from '@ai-sdk/o
 import { MODEL_IDS, type ModelId } from '@/llm/model.constants';
 import { GRAPH_AGENT_REASONING_SYSTEM_PROMPT } from '@/llm/system-prompts';
 import type {
+  ConversationSemanticMemory,
   GraphAction,
   GraphContextResult,
   GraphEvidenceBundle,
   GraphInterpretation,
+  GraphValidationSummary,
   ResolvedEntity,
 } from './graph-agent.types';
 
@@ -43,6 +45,8 @@ export class ReasoningAgentService {
     graphContext: GraphContextResult;
     graphActions: GraphAction[];
     graphInterpretation?: GraphInterpretation;
+    graphValidation?: GraphValidationSummary;
+    memory?: ConversationSemanticMemory;
   }) {
     if (!this.modelRegistry) {
       return null;
@@ -59,6 +63,8 @@ export class ReasoningAgentService {
             `Resolved entities: ${this.serializeResolvedEntities(params.resolvedEntities)}`,
             `Graph context: ${this.serializeGraphContext(params.graphContext)}`,
             `Graph interpretation: ${this.serializeGraphInterpretation(params.graphInterpretation)}`,
+            `Graph validation: ${this.serializeGraphValidation(params.graphValidation)}`,
+            `Conversation memory: ${this.serializeConversationMemory(params.memory)}`,
             `Plan: ${params.evidence.plan.map((step) => `${step.operation}: ${step.description}`).join(' | ') || 'none'}`,
             `Evidence assessment: ${params.evidence.assessment.rationale}`,
             `Provenance highlights: ${params.evidence.provenanceHighlights.join(' | ') || 'none'}`,
@@ -200,5 +206,37 @@ export class ReasoningAgentService {
       .slice(0, 6)
       .map(([key, value]) => `${key}=${Array.isArray(value) ? value.slice(0, 5).join(', ') : String(value)}`)
       .join('; ');
+  }
+
+  private serializeGraphValidation(graphValidation: GraphValidationSummary | undefined) {
+    if (!graphValidation) {
+      return 'none';
+    }
+
+    return [
+      `passed=${graphValidation.passed}`,
+      `seedRetention=${graphValidation.seedRetention}`,
+      `requestedTypeCoverage=${graphValidation.requestedTypeCoverage.toFixed(2)}`,
+      `connectedNodeCoverage=${graphValidation.connectedNodeCoverage.toFixed(2)}`,
+      `unrelatedNodeRatio=${graphValidation.unrelatedNodeRatio.toFixed(2)}`,
+      `reasons=${graphValidation.reasons.join(', ') || 'none'}`,
+    ].join(' | ');
+  }
+
+  private serializeConversationMemory(memory: ConversationSemanticMemory | undefined) {
+    if (!memory) {
+      return 'none';
+    }
+
+    return [
+      `investigation=${memory.currentInvestigation ?? 'none'}`,
+      `lastIntent=${memory.lastIntent ?? 'none'}`,
+      `diseases=${memory.activeDiseases.join(', ') || 'none'}`,
+      `genes=${memory.activeGenes.join(', ') || 'none'}`,
+      `proteins=${memory.activeProteins.join(', ') || 'none'}`,
+      `drugs=${memory.activeDrugs.join(', ') || 'none'}`,
+      `pathways=${memory.activePathways.join(', ') || 'none'}`,
+      `concepts=${memory.topicalConcepts.join(', ') || 'none'}`,
+    ].join(' | ');
   }
 }

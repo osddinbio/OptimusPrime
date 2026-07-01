@@ -30,6 +30,16 @@ export class ConversationGraphStateService {
       visibleNodeIds: [],
       visibleEdgeIds: [],
       pendingClarification: undefined,
+      memory: {
+        currentInvestigation: undefined,
+        lastIntent: undefined,
+        activeDiseases: [],
+        activeGenes: [],
+        activeProteins: [],
+        activeDrugs: [],
+        activePathways: [],
+        topicalConcepts: [],
+      },
       updatedAt: new Date().toISOString(),
     };
   }
@@ -74,6 +84,16 @@ export class ConversationGraphStateService {
       selectedEdgeIds: [...new Set(state.selectedEdgeIds)].slice(0, 64),
       visibleNodeIds: [...new Set(state.visibleNodeIds)].slice(0, MAX_TRACKED_NODE_IDS),
       visibleEdgeIds: [...new Set(state.visibleEdgeIds)].slice(0, MAX_TRACKED_NODE_IDS * 2),
+      memory: {
+        currentInvestigation: state.memory?.currentInvestigation?.trim() || undefined,
+        lastIntent: state.memory?.lastIntent,
+        activeDiseases: [...new Set(state.memory?.activeDiseases ?? [])].slice(0, 8),
+        activeGenes: [...new Set(state.memory?.activeGenes ?? [])].slice(0, 8),
+        activeProteins: [...new Set(state.memory?.activeProteins ?? [])].slice(0, 8),
+        activeDrugs: [...new Set(state.memory?.activeDrugs ?? [])].slice(0, 8),
+        activePathways: [...new Set(state.memory?.activePathways ?? [])].slice(0, 8),
+        topicalConcepts: [...new Set(state.memory?.topicalConcepts ?? [])].slice(0, 12),
+      },
       updatedAt: new Date().toISOString(),
     };
   }

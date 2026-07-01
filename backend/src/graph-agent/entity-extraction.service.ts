@@ -495,8 +495,26 @@ export class EntityExtractionService {
     if (normalized.includes('phenotype')) {
       hints.push('Phenotype');
     }
+    if (/^tau$|microtubule associated protein tau/.test(normalized)) {
+      hints.push('Gene', 'Protein');
+    }
+    if (/amyloid|amyloid beta|beta amyloid/.test(normalized)) {
+      hints.push('Protein', 'BiologicalProcess', 'Pathway');
+    }
+    if (/alpha-synuclein|synuclein|snca/.test(normalized)) {
+      hints.push('Gene', 'Protein');
+    }
+    if (/lrrk2|apoe|app|psen1|psen2|mapt/.test(normalized)) {
+      hints.push('Gene', 'Protein');
+    }
+    if (normalized.includes('anatom') || normalized.includes('tissue') || normalized.includes('organ')) {
+      hints.push('Anatomy');
+    }
+    if (normalized.includes('exposure') || normalized.includes('toxicant') || normalized.includes('environmental')) {
+      hints.push('Exposure');
+    }
 
-    return hints;
+    return Array.from(new Set(hints));
   }
 
   private toEntityType(value: string) {

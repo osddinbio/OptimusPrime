@@ -20,3 +20,12 @@
   - reused for bounded graph construction
 - `RetrievalOperationsService.getRelatedEntities(...)`
   - still used for candidate generation before DWPC ranking
+
+## Phase 3 Orchestration Helpers
+
+- `GraphValidationService.validate(...)`
+  - validates bounded graph quality
+  - not a planner-facing retrieval tool
+- `FollowUpSuggestionService.generate(...)`
+  - generates grounded follow-up questions
+  - not a retrieval tool

@@ -21,6 +21,7 @@ import { GraphInterpretationService } from './graph-interpretation.service';
 import { GraphAlgorithmsService } from './graph-algorithms.service';
 import { GraphMaterializationService } from './graph-materialization.service';
 import { GraphRetrieverService } from './graph-retriever.service';
+import { GraphValidationService } from './graph-validation.service';
 import { IntentAgentService } from './intent-agent.service';
 import { QueryRouterService } from './query-router.service';
 import { QueryDecompositionAgentService } from './query-decomposition-agent.service';
@@ -29,6 +30,7 @@ import { ReplanningAgentService } from './replanning-agent.service';
 import { RetrievalOperationsService } from './retrieval-operations.service';
 import { RetrievalPlanningAgentService } from './retrieval-planning-agent.service';
 import { ExploreAnswerNetworkService } from './explore-answer-network.service';
+import { FollowUpSuggestionService } from './follow-up-suggestion.service';
 
 @Module({
   imports: [
@@ -81,7 +83,9 @@ import { ExploreAnswerNetworkService } from './explore-answer-network.service';
     GraphMaterializationService,
     GraphAlgorithmsService,
     GraphRetrieverService,
+    GraphValidationService,
     EvidenceAgentService,
+    FollowUpSuggestionService,
     ReplanningAgentService,
     ReasoningAgentService,
     GraphAgentService,

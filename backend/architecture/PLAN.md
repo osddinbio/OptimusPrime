@@ -44,3 +44,17 @@
 - Phase 2 adds the dedicated algorithms layer.
 - Phase 2 must reuse the audited existing implementations in `ALGORITHM_REUSE_AUDIT.md` instead of introducing fresh versions of Leiden, DWPC, or path finding.
 - Phase 2 now routes typed planner operations through `GraphAlgorithmsService` with bounded graph materialization and Redis-cacheable deterministic outputs.
+
+## Phase 3
+
+- Status: in progress
+- Completed in this slice:
+  - graph validation runs after retrieval batches
+  - replanning can react to graph-quality failures, not only low evidence
+  - conversation state now stores semantic biomedical memory
+  - backend follow-up suggestions can be LLM-generated and grounded in current evidence
+  - reasoning now receives graph validation plus semantic memory
+- Still intentionally unchanged:
+  - no new query-specific retrieval tools
+  - no Cypher generation by the LLM
+  - Neo4j retrieval and graph algorithms remain deterministic

@@ -4,6 +4,7 @@ import type {
   ExtractedQuery,
   GraphContextResult,
   GraphEvidenceBundle,
+  GraphValidationSummary,
   QueryIntentClassification,
   ResolvedEntity,
   RetrievalPlanStep,
@@ -21,9 +22,10 @@ export class ReplanningAgentService {
     state: ConversationGraphState;
     plan: RetrievalPlanStep[];
     evidence: GraphEvidenceBundle;
+    graphValidation?: GraphValidationSummary;
   }): RetrievalPlanStep[] {
-    const { query, intent, graphContext, extractedQuery, resolvedEntities, state, plan, evidence } = params;
-    if (!evidence.assessment.needsReplan) {
+    const { query, intent, graphContext, extractedQuery, resolvedEntities, state, plan, evidence, graphValidation } = params;
+    if (!evidence.assessment.needsReplan && graphValidation?.passed !== false) {
       return [];
     }
 
@@ -103,6 +105,54 @@ export class ReplanningAgentService {
     }
 
     if (
+      graphValidation?.requestedTypeCoverage !== undefined &&
+      graphValidation.requestedTypeCoverage < 0.5 &&
+      intent.requestedEntityTypes.includes('Pathway') &&
+      !attempted.has('shared-entity-analysis')
+    ) {
+      nextSteps.push({
+        id: createStepId('replan-requested-pathways'),
+        intent: 'pathway-search',
+        operation: 'shared-entity-analysis',
+        executor: 'graph-analysis',
+        tool: 'sharedEntityAnalysis',
+        description: 'Replan: recover pathway coverage across the active anchors.',
+        params: {
+          nodeIds: anchorIds.slice(0, 8),
+          targetTypes: ['Pathway'],
+          minSupport: Math.max(1, Math.min(anchorIds.length, 2)),
+          limit: 16,
+          title: 'Recovered shared pathways',
+          operationFamily: 'Shared Entity Analysis',
+        },
+      });
+    }
+
+    if (
+      graphValidation?.requestedTypeCoverage !== undefined &&
+      graphValidation.requestedTypeCoverage < 0.5 &&
+      intent.requestedEntityTypes.includes('Drug') &&
+      !attempted.has('dwpc-analysis')
+    ) {
+      nextSteps.push({
+        id: createStepId('replan-requested-drugs'),
+        intent: 'drug-discovery',
+        operation: 'dwpc-analysis',
+        executor: 'graph-analysis',
+        tool: 'runDwpcAnalysis',
+        description: 'Replan: rank drug candidates after requested drug coverage was too low.',
+        params: {
+          nodeIds: anchorIds.slice(0, 8),
+          targetTypes: ['Drug'],
+          maxHops: 4,
+          limit: 10,
+          title: 'Recovered DWPC-ranked drug candidates',
+          operationFamily: 'DWPC Analysis',
+        },
+      });
+    }
+
+    if (
       intent.operation === 'drug-search' &&
       anchorIds.length >= 2 &&
       !attempted.has('get-related-drugs')
@@ -125,7 +175,9 @@ export class ReplanningAgentService {
     }
 
     if (
-      (intent.primary === 'disease-genes' || intent.operation === 'entity-search') &&
+      (intent.primary === 'disease-genes' ||
+        intent.operation === 'entity-search' ||
+        graphValidation?.seedRetention === false) &&
       anchorIds.length >= 1 &&
       !attempted.has('retrieve-neighborhood')
     ) {

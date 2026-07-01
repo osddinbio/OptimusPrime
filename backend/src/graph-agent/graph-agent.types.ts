@@ -227,6 +227,27 @@ export interface QueryDecomposition {
   source: 'llm';
 }
 
+export interface ConversationSemanticMemory {
+  currentInvestigation?: string;
+  lastIntent?: QueryIntentClassification['operation'];
+  activeDiseases: string[];
+  activeGenes: string[];
+  activeProteins: string[];
+  activeDrugs: string[];
+  activePathways: string[];
+  topicalConcepts: string[];
+}
+
+export interface GraphValidationSummary {
+  passed: boolean;
+  seedRetention: boolean;
+  requestedTypeCoverage: number;
+  connectedNodeCoverage: number;
+  unrelatedNodeRatio: number;
+  reasons: string[];
+  repairHints: string[];
+}
+
 export interface GraphInterpretation {
   theme: string;
   dominantConcepts: string[];
@@ -245,6 +266,7 @@ export type GraphDebugStage =
   | 'resolution'
   | 'planning'
   | 'retrieval'
+  | 'validation'
   | 'replanning'
   | 'interpretation'
   | 'answer';
@@ -528,6 +550,8 @@ export interface GraphEvidenceBundle {
   confidenceLabel: GraphEvidenceAssessment['confidenceLabel'];
   provenanceHighlights: string[];
   assessment: GraphEvidenceAssessment;
+  graphValidation?: GraphValidationSummary;
+  followUpSuggestions?: string[];
 }
 
 export interface PendingClarificationState {
@@ -557,6 +581,7 @@ export interface ConversationGraphState {
   visibleNodeIds: string[];
   visibleEdgeIds: string[];
   pendingClarification?: PendingClarificationState;
+  memory?: ConversationSemanticMemory;
   updatedAt: string;
 }
 

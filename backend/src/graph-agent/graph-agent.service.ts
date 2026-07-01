@@ -11,6 +11,7 @@ import { GraphInterpretationService } from './graph-interpretation.service';
 import { GraphRetrieverService } from './graph-retriever.service';
 import type { GraphAgentChatRequestDto } from './graph-agent.dto';
 import type {
+  ConversationSemanticMemory,
   ConversationGraphState,
   GraphAction,
   GraphAgentUIMessage,
@@ -33,6 +34,8 @@ import type { GraphEvidenceBundle, RetrievalPlanStep } from './graph-agent.types
 import { QueryRouterService } from './query-router.service';
 import { QueryDecompositionAgentService } from './query-decomposition-agent.service';
 import { ReplanningAgentService } from './replanning-agent.service';
+import { GraphValidationService } from './graph-validation.service';
+import { FollowUpSuggestionService } from './follow-up-suggestion.service';
 
 const MAX_REPLAN_ATTEMPTS = 2;
 
@@ -52,6 +55,8 @@ export class GraphAgentService {
     private readonly evidenceAgentService: EvidenceAgentService,
     private readonly replanningAgentService: ReplanningAgentService,
     private readonly graphInterpretationService: GraphInterpretationService,
+    private readonly graphValidationService: GraphValidationService,
+    private readonly followUpSuggestionService: FollowUpSuggestionService,
     private readonly reasoningAgentService: ReasoningAgentService,
   ) {}
 
@@ -401,16 +406,20 @@ export class GraphAgentService {
             visibleNodeIds: promptDto.networkContext.visibleNodeIds ?? previousState.visibleNodeIds,
             replanAttempts: 0,
           });
-          const nextState = await this.conversationStateService.saveConversationGraphState({
-            ...previousState,
-            sessionId,
-            selectedNodeIds: promptDto.networkContext.selectedNodeIds ?? previousState.selectedNodeIds,
-            selectedEdgeIds: promptDto.networkContext.selectedEdgeIds ?? previousState.selectedEdgeIds,
-            visibleNodeIds: promptDto.networkContext.visibleNodeIds ?? previousState.visibleNodeIds,
-            visibleEdgeIds: promptDto.networkContext.visibleEdgeIds ?? previousState.visibleEdgeIds,
-            pendingClarification: undefined,
-            updatedAt: new Date().toISOString(),
-          });
+          const nextState = await this.conversationStateService.saveConversationGraphState(
+            this.buildNextState({
+              previousState,
+              sessionId,
+              resolvedEntities: [],
+              evidenceBundle,
+              selectedNodeIds: promptDto.networkContext.selectedNodeIds ?? previousState.selectedNodeIds,
+              selectedEdgeIds: promptDto.networkContext.selectedEdgeIds ?? previousState.selectedEdgeIds,
+              networkContext: promptDto.networkContext,
+              extractedQuery,
+              intent,
+              pendingClarification: undefined,
+            }),
+          );
 
           writer.write({
             type: 'data-graphEvidence',
@@ -510,6 +519,8 @@ export class GraphAgentService {
               selectedNodeIds: (promptDto.selectedNodeContext ?? []).map((node) => node.id),
               selectedEdgeIds: (promptDto.selectedEdgeContext ?? []).map((edge) => edge.id),
               networkContext: promptDto.networkContext,
+              extractedQuery,
+              intent,
               pendingClarification: this.createPendingClarificationState({
                 kind: 'visible-graph-ambiguity',
                 originalQuery: effectiveQuery,
@@ -672,6 +683,8 @@ export class GraphAgentService {
                 selectedNodeIds: (promptDto.selectedNodeContext ?? []).map((node) => node.id),
                 selectedEdgeIds: (promptDto.selectedEdgeContext ?? []).map((edge) => edge.id),
                 networkContext: promptDto.networkContext,
+                extractedQuery,
+                intent,
               }),
             );
 
@@ -771,6 +784,8 @@ export class GraphAgentService {
                 selectedNodeIds: [],
                 selectedEdgeIds: [],
                 networkContext: promptDto.networkContext,
+                extractedQuery,
+                intent,
                 pendingClarification: this.createPendingClarificationState({
                   kind: 'discovery-ambiguity',
                   originalQuery: effectiveQuery,
@@ -876,6 +891,8 @@ export class GraphAgentService {
               selectedNodeIds: (promptDto.selectedNodeContext ?? []).map((node) => node.id),
               selectedEdgeIds: (promptDto.selectedEdgeContext ?? []).map((edge) => edge.id),
               networkContext: promptDto.networkContext,
+              extractedQuery,
+              intent,
             }),
           );
 
@@ -919,6 +936,7 @@ export class GraphAgentService {
         const accumulatedWarnings: string[] = [];
         const accumulatedGraphActions: GraphAction[] = [];
         let evidenceBundle!: GraphEvidenceBundle;
+        let graphValidation: GraphEvidenceBundle['graphValidation'];
         let currentPlanBatch = accumulatedPlan;
         let replanAttempts = 0;
         this.writeDebugStep(writer, {
@@ -971,8 +989,30 @@ export class GraphAgentService {
             visibleNodeIds: promptDto.networkContext?.visibleNodeIds ?? previousState.visibleNodeIds,
             replanAttempts,
           });
+          graphValidation = this.graphValidationService.validate({
+            evidence: evidenceBundle,
+            graphActions: accumulatedGraphActions,
+            resolvedEntities,
+            intent,
+          });
+          evidenceBundle = {
+            ...evidenceBundle,
+            graphValidation,
+          };
+          this.writeDebugStep(writer, {
+            stage: 'validation',
+            title: graphValidation.passed ? 'Graph validation passed' : 'Graph validation requested recovery',
+            status: graphValidation.passed ? 'success' : 'warning',
+            summary: graphValidation.passed
+              ? 'The retrieved graph kept the main seeds and requested graph scope intact.'
+              : graphValidation.reasons.join(' '),
+            details: {
+              ...graphValidation,
+            },
+          });
 
-          if (!evidenceBundle.assessment.needsReplan || replanAttempts >= MAX_REPLAN_ATTEMPTS) {
+          const needsAnotherPass = evidenceBundle.assessment.needsReplan || !graphValidation.passed;
+          if (!needsAnotherPass || replanAttempts >= MAX_REPLAN_ATTEMPTS) {
             break;
           }
 
@@ -985,6 +1025,7 @@ export class GraphAgentService {
             state: previousState,
             plan: accumulatedPlan,
             evidence: evidenceBundle,
+            graphValidation,
           });
 
           if (replan.length === 0) {
@@ -1001,6 +1042,7 @@ export class GraphAgentService {
               replanAttempts,
               rationale: evidenceBundle.assessment.rationale,
               matchedOperations: evidenceBundle.assessment.matchedOperations,
+              graphValidation,
               replan,
             },
           });
@@ -1045,6 +1087,16 @@ export class GraphAgentService {
             visibleNodeIds: promptDto.networkContext.visibleNodeIds ?? previousState.visibleNodeIds,
             replanAttempts,
           });
+          graphValidation = this.graphValidationService.validate({
+            evidence: evidenceBundle,
+            graphActions: accumulatedGraphActions,
+            resolvedEntities,
+            intent,
+          });
+          evidenceBundle = {
+            ...evidenceBundle,
+            graphValidation,
+          };
           this.writeDebugStep(writer, {
             stage: 'retrieval',
             title: 'Visible network fallback used',
@@ -1067,9 +1119,21 @@ export class GraphAgentService {
             selectedNodeIds: (promptDto.selectedNodeContext ?? []).map((node) => node.id),
             selectedEdgeIds: (promptDto.selectedEdgeContext ?? []).map((edge) => edge.id),
             networkContext: promptDto.networkContext,
+            extractedQuery,
+            intent,
             pendingClarification: undefined,
           }),
         );
+        evidenceBundle = {
+          ...evidenceBundle,
+          followUpSuggestions: await this.followUpSuggestionService.generate({
+            query: effectiveQuery,
+            evidence: evidenceBundle,
+            graphContext,
+            state: nextState,
+            model,
+          }),
+        };
 
         writer.write({
           type: 'data-graphEvidence',
@@ -1112,6 +1176,8 @@ export class GraphAgentService {
           graphContext,
           graphActions: this.deduplicateGraphActions(accumulatedGraphActions),
           graphInterpretation,
+          graphValidation: evidenceBundle.graphValidation,
+          memory: nextState.memory,
         });
         this.writeDebugStep(writer, {
           stage: 'answer',
@@ -1286,6 +1352,8 @@ export class GraphAgentService {
     selectedEdgeIds: string[];
     networkContext?: GraphNetworkContext;
     pendingClarification?: PendingClarificationState;
+    extractedQuery?: ExtractedQuery;
+    intent?: QueryIntentClassification;
   }): ConversationGraphState {
     return {
       ...params.previousState,
@@ -1311,6 +1379,13 @@ export class GraphAgentService {
       visibleNodeIds: params.networkContext?.visibleNodeIds ?? params.previousState.visibleNodeIds,
       visibleEdgeIds: params.networkContext?.visibleEdgeIds ?? params.previousState.visibleEdgeIds,
       pendingClarification: params.pendingClarification,
+      memory: this.buildSemanticMemory({
+        previousState: params.previousState,
+        resolvedEntities: params.resolvedEntities,
+        query: params.evidenceBundle.query,
+        extractedQuery: params.extractedQuery,
+        intent: params.intent,
+      }),
       updatedAt: new Date().toISOString(),
     };
   }
@@ -1779,5 +1854,51 @@ export class GraphAgentService {
       `Central Nodes: Centrality was not computed in the fallback context.`,
       `Biological Interpretation: The current visible graph is dominated by ${topNodeTypes || 'mixed node types'}, but a full topology-backed interpretation requires successful backend subgraph analysis.`,
     ].join('\n\n');
+  }
+
+  private buildSemanticMemory(params: {
+    previousState: ConversationGraphState;
+    resolvedEntities: ResolvedEntity[];
+    query: string;
+    extractedQuery?: ExtractedQuery;
+    intent?: QueryIntentClassification;
+  }): ConversationSemanticMemory {
+    const { previousState, resolvedEntities, query, extractedQuery, intent } = params;
+    const currentLabelsByType = {
+      Disease: [] as string[],
+      Gene: [] as string[],
+      Protein: [] as string[],
+      Drug: [] as string[],
+      Pathway: [] as string[],
+    };
+
+    for (const entity of resolvedEntities) {
+      if (entity.typeName in currentLabelsByType) {
+        currentLabelsByType[entity.typeName as keyof typeof currentLabelsByType].push(entity.displayName);
+      }
+    }
+
+    const previousMemory = previousState.memory;
+    return {
+      currentInvestigation: query.trim() || previousMemory?.currentInvestigation,
+      lastIntent: intent?.operation ?? previousMemory?.lastIntent,
+      activeDiseases: this.mergeUnique(currentLabelsByType.Disease, previousMemory?.activeDiseases ?? []).slice(0, 8),
+      activeGenes: this.mergeUnique(currentLabelsByType.Gene, previousMemory?.activeGenes ?? []).slice(0, 8),
+      activeProteins: this.mergeUnique(currentLabelsByType.Protein, previousMemory?.activeProteins ?? []).slice(0, 8),
+      activeDrugs: this.mergeUnique(currentLabelsByType.Drug, previousMemory?.activeDrugs ?? []).slice(0, 8),
+      activePathways: this.mergeUnique(currentLabelsByType.Pathway, previousMemory?.activePathways ?? []).slice(0, 8),
+      topicalConcepts: this.mergeUnique(
+        extractedQuery?.concepts.map((concept) => concept.text) ?? [],
+        previousMemory?.topicalConcepts ?? [],
+      ).slice(0, 12),
+    };
+  }
+
+  private mergeUnique(primary: string[], secondary: string[]) {
+    return Array.from(
+      new Set(
+        [...primary, ...secondary].map((value) => value.trim()).filter((value) => value.length > 0),
+      ),
+    );
   }
 }

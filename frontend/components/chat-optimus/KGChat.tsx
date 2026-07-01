@@ -459,6 +459,9 @@ function buildFollowUpSuggestions(params: {
   }
 
   const { bundle } = { bundle: evidencePart.data };
+  if ((bundle.followUpSuggestions?.length ?? 0) > 0) {
+    return bundle.followUpSuggestions ?? [];
+  }
   const contextLabels = [
     ...params.liveContext.selectedNodeContext.map((node) => node.label),
     ...(params.liveContext.networkContext?.visibleNodeContext ?? []).slice(0, 12).map((node) => node.label),
