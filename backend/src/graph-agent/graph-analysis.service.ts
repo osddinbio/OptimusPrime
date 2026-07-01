@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import neo4j, { type Node as Neo4jNode, type Relationship as Neo4jRelationship } from 'neo4j-driver';
 import { Neo4jService } from '@/neo4j/neo4j.service';
 import { OptimusKgService, type SerializedGraphPayload } from '@/optimuskg/optimuskg.service';
@@ -81,8 +81,18 @@ interface GraphTopologySummary {
   }>;
 }
 
+interface ScopedGraphAnalysis {
+  graph: SerializedGraphPayload;
+  relationships: Neo4jRelationship[];
+  topology: GraphTopologySummary;
+  dedupedNodeIds: string[];
+  dedupedEdgeIds: string[];
+}
+
 @Injectable()
 export class GraphAnalysisService {
+  private readonly logger = new Logger(GraphAnalysisService.name);
+
   constructor(
     private readonly neo4jService: Neo4jService,
     private readonly optimusKgService: OptimusKgService,
@@ -510,11 +520,33 @@ export class GraphAnalysisService {
       return { items: [], warnings: ['No graph context was available for node-type analysis.'] };
     }
 
+    return this.buildNodeTypeAnalysis(scoped, targetTypes, title);
+  }
+
+  private buildNodeTypeAnalysis(
+    scoped: ScopedGraphAnalysis,
+    targetTypes: string[] = [],
+    title = 'Node-type analysis',
+  ): GraphAnalysisResult {
     const filteredTypes = targetTypes.length > 0
       ? scoped.topology.nodeTypeDistribution.filter((entry) => this.matchesRequestedType(entry.type, targetTypes))
       : scoped.topology.nodeTypeDistribution;
 
     if (filteredTypes.length === 0) {
+      this.logger.warn(
+        `[OptimusKGAgent] graph-analysis.node-types.miss ${JSON.stringify({
+          title,
+          requestedTypes: targetTypes,
+          availableTypes: scoped.topology.nodeTypeDistribution.map((entry) => ({
+            type: entry.type,
+            count: entry.count,
+          })),
+          selectedNodeCount: scoped.dedupedNodeIds.length,
+          selectedEdgeCount: scoped.dedupedEdgeIds.length,
+          analyzedNodeCount: scoped.graph.nodes.length,
+          analyzedEdgeCount: scoped.graph.edges.length,
+        })}`,
+      );
       return {
         items: [],
         graph: scoped.graph,
@@ -706,7 +738,42 @@ export class GraphAnalysisService {
   }
 
   async analyzeGenes(nodeIds: string[], edgeIds: string[]): Promise<GraphAnalysisResult> {
-    return this.analyzeNodeTypes(nodeIds, edgeIds, ['Gene'], 'Gene analysis');
+    const scoped = await this.loadScopedGraphAnalysis(nodeIds, edgeIds, 'graph-analysis:analyze-genes');
+    if (!scoped) {
+      return { items: [], warnings: ['No graph context was available for gene analysis.'] };
+    }
+
+    const geneResult = this.buildNodeTypeAnalysis(scoped, ['Gene'], 'Gene analysis');
+    if (geneResult.items.length > 0) {
+      return geneResult;
+    }
+
+    const proteinLikeTypes = scoped.topology.nodeTypeDistribution
+      .filter((entry) => this.matchesRequestedType(entry.type, ['Protein']))
+      .map((entry) => entry.type);
+    if (proteinLikeTypes.length === 0) {
+      return geneResult;
+    }
+
+    const proteinFallback = this.buildNodeTypeAnalysis(scoped, ['Protein'], 'Gene analysis');
+    const warnings = Array.from(
+      new Set([
+        ...(proteinFallback.warnings ?? []),
+        `No explicit Gene nodes were present; using Protein-typed molecular entities instead (${proteinLikeTypes.join(', ')}).`,
+      ]),
+    );
+    this.logger.warn(
+      `[OptimusKGAgent] graph-analysis.genes.protein-fallback ${JSON.stringify({
+        requestedTypes: ['Gene'],
+        fallbackTypes: proteinLikeTypes,
+        analyzedNodeCount: scoped.graph.nodes.length,
+        analyzedEdgeCount: scoped.graph.edges.length,
+      })}`,
+    );
+    return {
+      ...proteinFallback,
+      warnings,
+    };
   }
 
   async analyzeDiseases(nodeIds: string[], edgeIds: string[]): Promise<GraphAnalysisResult> {
@@ -1906,7 +1973,7 @@ export class GraphAnalysisService {
     nodeIds: string[],
     edgeIds: string[],
     retrievalLabel: string,
-  ) {
+  ): Promise<ScopedGraphAnalysis | null> {
     const dedupedNodeIds = this.dedupeIds(nodeIds).slice(0, DEFAULT_GRAPH_ANALYSIS_NODE_LIMIT);
     const dedupedEdgeIds = this.dedupeIds(edgeIds).slice(0, DEFAULT_GRAPH_ANALYSIS_EDGE_LIMIT);
 
@@ -1943,13 +2010,28 @@ export class GraphAnalysisService {
       selectedEdgeCount: dedupedEdgeIds.length || graph.edges.length,
     });
 
-    return {
+    const scoped: ScopedGraphAnalysis = {
       graph,
       relationships,
       topology,
       dedupedNodeIds,
       dedupedEdgeIds,
     };
+    this.logger.log(
+      `[OptimusKGAgent] graph-analysis.scope ${JSON.stringify({
+        retrievalLabel,
+        selectedNodeCount: dedupedNodeIds.length,
+        selectedEdgeCount: dedupedEdgeIds.length,
+        analyzedNodeCount: graph.nodes.length,
+        analyzedEdgeCount: graph.edges.length,
+        topNodeTypes: topology.nodeTypeDistribution.slice(0, 8).map((entry) => ({
+          type: entry.type,
+          count: entry.count,
+        })),
+      })}`,
+    );
+
+    return scoped;
   }
 
   private computeCrossTypeRelationshipStats(graph: SerializedGraphPayload) {

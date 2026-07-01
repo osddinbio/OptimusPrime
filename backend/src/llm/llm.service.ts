@@ -3,10 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import {
   convertToModelMessages,
   createUIMessageStream,
-  createProviderRegistry,
   generateObject,
   type ModelMessage,
-  ProviderRegistryProvider,
   streamText,
   UIMessage,
   type UIMessageStreamWriter,
@@ -14,8 +12,8 @@ import {
   stepCountIs,
 } from 'ai';
 import { z } from 'zod';
-import { PromptDto, DEFAULT_MODEL, MODEL_IDS, type ModelId } from '@/llm/model.constants';
-import { createOpenAICompatible, OpenAICompatibleProvider } from '@ai-sdk/openai-compatible';
+import { PromptDto, DEFAULT_MODEL, type ModelId } from '@/llm/model.constants';
+import { ModelProviderService } from './model-provider.service';
 import { tavily } from '@tavily/core';
 import {
   buildExploreBiomedicalAnswerPrompt,
@@ -42,15 +40,14 @@ type ExploreChatUIMessage = UIMessage<never, ExploreChatDataParts>;
 
 @Injectable()
 export class LlmService {
-
-  //Basic configuration
-  private modelRegistry: ProviderRegistryProvider<Record<string, OpenAICompatibleProvider>, ':'>;
-
   private tavilyClient: ReturnType<typeof tavily> | null = null;
 
-  constructor(private configService: ConfigService) {
-    if (!this.configService.get<string>('NVIDIA_API_KEY')) {
-      throw new Error('NVIDIA_API_KEY is not configured in environment variables');
+  constructor(
+    private configService: ConfigService,
+    private readonly modelProviderService: ModelProviderService,
+  ) {
+    if (!this.configService.get<string>('OPENAI_API_KEY')) {
+      throw new Error('OPENAI_API_KEY is not configured in environment variables');
     }
 
     // Initialize Tavily for web search (optional)
@@ -58,19 +55,6 @@ export class LlmService {
     if (tavilyApiKey) {
       this.tavilyClient = tavily({ apiKey: tavilyApiKey });
     }
-
-    this.modelRegistry = createProviderRegistry({
-      nvidia: createOpenAICompatible({
-        name: 'nvidia',
-        apiKey: this.configService.get<string>('NVIDIA_API_KEY'),
-        baseURL: 'https://integrate.api.nvidia.com/v1',
-      }),
-      openai: createOpenAICompatible({
-        name: 'openai',
-        apiKey: this.configService.get<string>('OPENAI_API_KEY'),
-        baseURL: 'https://api.openai.com/v1',
-      }),
-    });
   }
   
 //prompts system and planning agent
@@ -111,7 +95,11 @@ INTERACTION GUIDELINES:
 REMEMBER: You are driving a powerful visualization dashboard. Your tool calls directly update the user's screen. Make it dynamic and interactive.`;
 
   generateResponseStream(promptDto: PromptDto) {
-    const model = promptDto.model || DEFAULT_MODEL;
+    const model = this.modelProviderService.resolveModel(promptDto.model, 'high');
+    const modelRegistry = this.modelProviderService.getRegistry();
+    if (!modelRegistry) {
+      throw new Error('OpenAI model registry is unavailable');
+    }
 
     // Build system prompt with network context if available
     let systemPrompt = this.SYSTEM_PROMPT;
@@ -152,7 +140,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
 
     // Note: Langfuse tracing handled by experimental_telemetry + controller's observe() wrapper
     return streamText({
-      model: this.modelRegistry.languageModel(model),
+      model: modelRegistry.languageModel(model),
       messages,
       temperature: 0,
       topP: 0.7,
@@ -171,7 +159,11 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
    * Backend generates metadata via Tavily search, frontend provides graph data
    */
   generateKGChatStream(promptDto: PromptDto) {
-    const modelId = (promptDto.model || DEFAULT_MODEL) as `nvidia:${string}`;
+    const modelId = this.modelProviderService.resolveModel(promptDto.model, 'low');
+    const modelRegistry = this.modelProviderService.getRegistry();
+    if (!modelRegistry) {
+      throw new Error('OpenAI model registry is unavailable');
+    }
 
     // Generate tools (backend-side)
     const tools = this.generateKGTools();
@@ -196,7 +188,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
 
     // Note: Langfuse tracing handled by experimental_telemetry + controller's observe() wrapper
     return streamText({
-      model: this.modelRegistry.languageModel(modelId),
+      model: modelRegistry.languageModel(modelId),
       messages,
       tools,
       // Use stopWhen instead of maxSteps (AI SDK 5.0)
@@ -526,6 +518,10 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
 
   generateExploreResponseStream(promptDto: PromptDto) {
     const model = this.resolveExploreModel(promptDto.model as ModelId | undefined);
+    const modelRegistry = this.modelProviderService.getRegistry();
+    if (!modelRegistry) {
+      throw new Error('OpenAI model registry is unavailable');
+    }
     const messages = (promptDto.messages as UIMessage[]) ?? [];
     const query = this.extractLatestUserText(messages);
 
@@ -544,7 +540,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
         }
 
         const fallback = streamText({
-          model: this.modelRegistry.languageModel(model),
+          model: modelRegistry.languageModel(model),
           system: GENERAL_BIOMEDICAL_CHAT_SYSTEM_PROMPT,
           messages: convertToModelMessages(messages),
           temperature: 0,
@@ -569,7 +565,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     try {
       const draftAnswer = this.extractLatestAssistantText(messages);
       const { object } = await generateObject({
-        model: this.modelRegistry.languageModel(model),
+        model: this.modelProviderService.getRegistry()!.languageModel(model),
         schema: BiomedicalAnswerSchema,
         system: EXPLORE_BIOMEDICAL_ANSWER_SYSTEM_PROMPT,
         prompt: buildExploreBiomedicalAnswerPrompt(query, draftAnswer),
@@ -609,7 +605,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
   ): Promise<BiomedicalExtraction | undefined> {
     try {
       const { object } = await generateObject({
-        model: this.modelRegistry.languageModel(model),
+        model: this.modelProviderService.getRegistry()!.languageModel(model),
         schema: BiomedicalExtractionSchema,
         system: EXPLORE_BIOMEDICAL_RECOVERY_EXTRACTION_SYSTEM_PROMPT,
         prompt: buildExploreBiomedicalRecoveryExtractionPrompt(query, answer),
@@ -627,7 +623,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
   }
 
   private resolveExploreModel(model?: ModelId): `openai:${string}` {
-    return model?.startsWith('openai:') ? (model as `openai:${string}`) : MODEL_IDS.GPT_4_1_MINI;
+    return this.modelProviderService.resolveModel(model, 'high');
   }
 
   private hasSufficientBiomedicalExtraction(

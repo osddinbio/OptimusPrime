@@ -252,8 +252,15 @@ export class RetrievalOperationsService {
       }
 
       case 'expand-network': {
-        const nodeIds = (step.params.nodeIds as string[] | undefined) ?? [];
-        if (nodeIds.length === 0) {
+        const seedNodeIds = ((step.params.seedNodeIds as string[] | undefined) ?? [])
+          .map((nodeId) => String(nodeId))
+          .filter((nodeId) => nodeId.length > 0);
+        const nodeIds = ((step.params.nodeIds as string[] | undefined) ?? [])
+          .map((nodeId) => String(nodeId))
+          .filter((nodeId) => nodeId.length > 0);
+        const expansionSeedIds = seedNodeIds.length > 0 ? seedNodeIds : nodeIds;
+
+        if (expansionSeedIds.length === 0) {
           return {
             items: [],
             warnings: ['No seed nodes were available for graph expansion.'],
@@ -261,7 +268,7 @@ export class RetrievalOperationsService {
         }
 
         const graph = await this.optimusKgService.expandSubgraph(
-          nodeIds,
+          expansionSeedIds,
           Number(step.params.hops ?? 1),
           Number(step.params.maxNodes ?? 160),
           Number(step.params.degreeLimit ?? 24),

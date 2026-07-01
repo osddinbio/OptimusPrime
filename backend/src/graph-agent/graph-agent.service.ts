@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { createUIMessageStream, type UIMessageStreamWriter } from 'ai';
-import { DEFAULT_MODEL, type ModelId } from '@/llm/model.constants';
+import type { ModelId } from '@/llm/model.constants';
 import { ClarificationAgentService } from './clarification-agent.service';
 import { ConversationGraphStateService } from './conversation-graph-state.service';
 import { EntityExtractionService } from './entity-extraction.service';
@@ -41,6 +41,8 @@ const MAX_REPLAN_ATTEMPTS = 2;
 
 @Injectable()
 export class GraphAgentService {
+  private readonly logger = new Logger(GraphAgentService.name);
+
   constructor(
     private readonly clarificationAgentService: ClarificationAgentService,
     private readonly conversationStateService: ConversationGraphStateService,
@@ -64,6 +66,15 @@ export class GraphAgentService {
     const messages = (promptDto.messages as GraphAgentUIMessage[] | undefined) ?? [];
     const query = extractLatestUserText(messages);
     const sessionId = promptDto.sessionId || `graph-agent-${Date.now()}`;
+    this.logAgentEvent('request.received', {
+      sessionId,
+      model: promptDto.model ?? null,
+      query,
+      messageCount: messages.length,
+      selectedNodeCount: promptDto.selectedNodeContext?.length ?? 0,
+      selectedEdgeCount: promptDto.selectedEdgeContext?.length ?? 0,
+      networkContext: this.summarizeNetworkContext(promptDto.networkContext),
+    });
 
     return createUIMessageStream<GraphAgentUIMessage>({
       originalMessages: messages,
@@ -74,7 +85,7 @@ export class GraphAgentService {
         }
 
         const responseId = `${sessionId}-${Date.now()}`;
-        const model = (promptDto.model as ModelId | undefined) ?? DEFAULT_MODEL;
+        const model = promptDto.model as ModelId | undefined;
 
         const previousState = await this.conversationStateService.getConversationGraphState(sessionId);
         const clarificationResolution = await this.resolvePendingClarification(
@@ -192,12 +203,15 @@ export class GraphAgentService {
             },
           });
         }
-        const queryRoute = clarificationResolution?.queryRoute ?? this.queryRouterService.route({
-          query: effectiveQuery,
-          selectedNodeContext: promptDto.selectedNodeContext ?? [],
-          selectedEdgeContext: promptDto.selectedEdgeContext ?? [],
-          networkContext: promptDto.networkContext,
-        });
+        const queryRoute =
+          clarificationResolution?.queryRoute ??
+          (await this.queryRouterService.route({
+            query: effectiveQuery,
+            selectedNodeContext: promptDto.selectedNodeContext ?? [],
+            selectedEdgeContext: promptDto.selectedEdgeContext ?? [],
+            networkContext: promptDto.networkContext,
+            model,
+          }));
         this.writeDebugStep(writer, {
           stage: 'routing',
           title: 'Query routed',
@@ -209,6 +223,16 @@ export class GraphAgentService {
             preferredExecutor: queryRoute.preferredExecutor,
             reasons: queryRoute.reasons,
             signals: queryRoute.signals,
+            llmAssisted: queryRoute.llmAssisted ?? false,
+          },
+          llm: {
+            used: queryRoute.llmAssisted ?? false,
+            mode: queryRoute.llmAssisted ? 'assisted' : 'direct',
+            deductions: [
+              queryRoute.llmAssisted
+                ? 'Routing used lightweight semantic refinement for graph-vs-entity disambiguation.'
+                : 'Routing stayed deterministic.',
+            ],
           },
         });
         const graphContext = this.graphContextAgentService.build({
@@ -1422,27 +1446,70 @@ export class GraphAgentService {
     writer: UIMessageStreamWriter<GraphAgentUIMessage>,
     step: Omit<GraphDebugStep, 'id' | 'createdAt'>,
   ) {
+    const normalizedStep = {
+      ...step,
+      llm: step.llm
+        ? {
+            ...step.llm,
+            deductions: Array.from(
+              new Set(step.llm.deductions.map((value) => value.trim()).filter((value) => value.length > 0)),
+            ),
+          }
+        : undefined,
+    };
     writer.write({
       type: 'data-graphDebug',
       id: `graph-debug-${step.stage}-${Date.now()}`,
       data: [
         {
-          ...step,
+          ...normalizedStep,
           id: `graph-debug-step-${step.stage}-${Date.now()}`,
           createdAt: new Date().toISOString(),
-          llm: step.llm
-            ? {
-                ...step.llm,
-                deductions: Array.from(
-                  new Set(
-                    step.llm.deductions.map((value) => value.trim()).filter((value) => value.length > 0),
-                  ),
-                ),
-              }
-            : undefined,
         },
       ],
     });
+    this.logAgentEvent(`step.${step.stage}`, normalizedStep);
+  }
+
+  private logAgentEvent(event: string, payload: unknown) {
+    this.logger.log(`[OptimusKGAgent] ${event} ${this.serializeForLog(payload)}`);
+  }
+
+  private summarizeNetworkContext(networkContext?: GraphNetworkContext) {
+    if (!networkContext) {
+      return undefined;
+    }
+
+    return {
+      totalNodes: networkContext.totalNodes,
+      totalEdges: networkContext.totalEdges,
+      selectedNodeIds: (networkContext.selectedNodeIds ?? []).slice(0, 12),
+      selectedEdgeIds: (networkContext.selectedEdgeIds ?? []).slice(0, 12),
+      visibleNodeIds: (networkContext.visibleNodeIds ?? []).slice(0, 24),
+      visibleEdgeIds: (networkContext.visibleEdgeIds ?? []).slice(0, 24),
+      topNodeTypes: networkContext.topNodeTypes ?? [],
+      visibleNodePreview: (networkContext.visibleNodeContext ?? []).slice(0, 12),
+    };
+  }
+
+  private serializeForLog(value: unknown) {
+    try {
+      const serialized = JSON.stringify(
+        value,
+        (_key, candidate) => {
+          if (typeof candidate === 'string' && candidate.length > 600) {
+            return `${candidate.slice(0, 600)}...`;
+          }
+          return candidate;
+        },
+      );
+      if (!serialized) {
+        return '{}';
+      }
+      return serialized.length > 8000 ? `${serialized.slice(0, 8000)}...` : serialized;
+    } catch {
+      return '{"error":"failed-to-serialize-log-payload"}';
+    }
   }
 
   private createEmptyExtractedQuery(
@@ -1642,7 +1709,7 @@ export class GraphAgentService {
   private combineResolvedEntities(params: {
     resolvedQueryEntities: ResolvedEntity[];
     selectedEntities: ResolvedEntity[];
-    queryRoute: ReturnType<QueryRouterService['route']>;
+    queryRoute: QueryRoute;
   }) {
     const { resolvedQueryEntities, selectedEntities, queryRoute } = params;
     const shouldIncludeSelected =

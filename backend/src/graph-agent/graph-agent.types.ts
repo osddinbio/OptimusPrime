@@ -123,6 +123,7 @@ export interface QueryRoute {
   requiresGraphContext: boolean;
   preferredExecutor: PreferredQueryExecutor;
   reasons: string[];
+  llmAssisted?: boolean;
   signals: {
     hasGraphReference: boolean;
     hasExplicitEntitySignal: boolean;

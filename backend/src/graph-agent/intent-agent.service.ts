@@ -122,6 +122,7 @@ export class IntentAgentService {
     const llmClassification = await this.graphAgentLlmService.generateStructuredObject({
       schema: HYBRID_INTENT_SCHEMA,
       model: params.model,
+      reasoningLevel: 'low',
       functionId: 'graph-agent-intent-classification',
       temperature: 0,
       maxOutputTokens: 450,

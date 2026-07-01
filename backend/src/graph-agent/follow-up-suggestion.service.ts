@@ -27,6 +27,7 @@ export class FollowUpSuggestionService {
     const result = await this.graphAgentLlmService.generateStructuredObject({
       schema: FOLLOW_UP_SUGGESTION_SCHEMA,
       model: params.model,
+      reasoningLevel: 'low',
       functionId: 'graph-agent-follow-up-suggestions',
       temperature: 0.1,
       maxOutputTokens: 220,

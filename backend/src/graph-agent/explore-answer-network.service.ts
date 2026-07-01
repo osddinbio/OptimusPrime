@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
-import { DEFAULT_MODEL, type ModelId } from '@/llm/model.constants';
+import type { ModelId } from '@/llm/model.constants';
 import {
   buildExploreBiomedicalAnswerPrompt,
   buildExploreBiomedicalRecoveryExtractionPrompt,
@@ -440,10 +440,7 @@ export class ExploreAnswerNetworkService {
   ) {
     const structured =
       this.normalizeBiomedicalAnswer(biomedicalAnswer) ??
-      (await this.runBiomedicalAnswerGeneration(query, answer, model)) ??
-      (model && model !== DEFAULT_MODEL
-        ? await this.runBiomedicalAnswerGeneration(query, answer, DEFAULT_MODEL)
-        : undefined);
+      (await this.runBiomedicalAnswerGeneration(query, answer, model));
     const normalizedAnswer =
       structured ??
       this.normalizeBiomedicalAnswer({
@@ -507,6 +504,7 @@ export class ExploreAnswerNetworkService {
       prompt: buildExploreBiomedicalAnswerPrompt(query, answer),
       functionId: 'explore-answer-network-biomedical-answer',
       model,
+      reasoningLevel: 'high',
       temperature: 0,
       maxOutputTokens: 1800,
     });
@@ -520,20 +518,10 @@ export class ExploreAnswerNetworkService {
         prompt: buildExploreBiomedicalRecoveryExtractionPrompt(query, answer),
         functionId: 'explore-answer-network-recovery-extraction',
         model,
+        reasoningLevel: 'low',
         temperature: 0,
         maxOutputTokens: 1400,
-      })) ??
-      (model && model !== DEFAULT_MODEL
-        ? await this.graphAgentLlmService.generateStructuredObject({
-            schema: BiomedicalExtractionSchema,
-            system: EXPLORE_BIOMEDICAL_RECOVERY_EXTRACTION_SYSTEM_PROMPT,
-            prompt: buildExploreBiomedicalRecoveryExtractionPrompt(query, answer),
-            functionId: 'explore-answer-network-recovery-extraction-fallback',
-            model: DEFAULT_MODEL,
-            temperature: 0,
-            maxOutputTokens: 1400,
-          })
-        : undefined)
+      }))
     );
   }
 

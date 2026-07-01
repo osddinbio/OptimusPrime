@@ -1,10 +1,6 @@
 import type Graph from 'graphology';
 import { allSimplePaths } from 'graphology-simple-path';
 import type { EdgeAttributes, NodeAttributes } from '@/lib/interface';
-import {
-  findAllPathsWithProvider,
-  findPathWithMetapath as findPathWithMetapathShared,
-} from '../../../../shared/graph-algorithms/path-finding/index.mjs';
 
 /**
  * Path Finding Utilities for Knowledge Graphs
@@ -19,6 +15,10 @@ export interface PathResult {
   exists: boolean;
 }
 
+function rankPaths(paths: PathResult[]) {
+  return [...paths].sort((a, b) => a.length - b.length || a.labels.join('|').localeCompare(b.labels.join('|')));
+}
+
 /**
  * Find all simple paths between two nodes using graphology-simple-path
  * Returns paths sorted by length (shortest first)
@@ -30,7 +30,34 @@ export function findAllPaths(
   maxDepth = 5,
   maxPaths = 1000,
 ): PathResult[] {
-  return findAllPathsWithProvider(graph, source, target, { maxDepth, maxPaths, allSimplePaths }) as PathResult[];
+  if (!graph.hasNode(source)) {
+    throw new Error(`Source node "${source}" not found in graph`);
+  }
+  if (!graph.hasNode(target)) {
+    throw new Error(`Target node "${target}" not found in graph`);
+  }
+
+  const pathsIterator = allSimplePaths(graph, source, target, { maxDepth });
+  const allPathsFound: string[][] = [];
+
+  for (const path of pathsIterator) {
+    allPathsFound.push(path);
+    if (allPathsFound.length >= maxPaths) {
+      break;
+    }
+  }
+
+  return rankPaths(
+    allPathsFound.map((path) => ({
+      path,
+      labels: path.map((node) => (graph.hasNode(node) ? graph.getNodeAttribute(node, 'label') || node : node)),
+      length: path.length - 1,
+      nodeTypes: path.map((node) =>
+        graph.hasNode(node) ? graph.getNodeAttribute(node, 'nodeType') || 'Unknown' : 'Unknown',
+      ),
+      exists: true,
+    })),
+  );
 }
 
 /**
@@ -43,5 +70,60 @@ export function findPathWithMetapath(
   metapath: string[],
   maxPaths = 10,
 ): PathResult[] {
-  return findPathWithMetapathShared(graph, source, target, metapath, { maxPaths }) as PathResult[];
+  if (!graph.hasNode(source)) {
+    throw new Error(`Source node "${source}" not found in graph`);
+  }
+  if (!graph.hasNode(target)) {
+    throw new Error(`Target node "${target}" not found in graph`);
+  }
+
+  const foundPaths: string[][] = [];
+  const visited = new Set<string>();
+
+  function dfs(current: string, pathIndex: number, path: string[]) {
+    if (foundPaths.length >= maxPaths) {
+      return;
+    }
+
+    if (pathIndex === metapath.length - 1) {
+      if (current === target) {
+        foundPaths.push([...path]);
+      }
+      return;
+    }
+
+    const expectedType = metapath[pathIndex + 1];
+
+    try {
+      const neighbors = graph.neighbors(current);
+      for (const neighbor of neighbors) {
+        const nodeType = graph.getNodeAttribute(neighbor, 'nodeType');
+        if (nodeType !== expectedType || visited.has(neighbor)) {
+          continue;
+        }
+        visited.add(neighbor);
+        path.push(neighbor);
+        dfs(neighbor, pathIndex + 1, path);
+        path.pop();
+        visited.delete(neighbor);
+      }
+    } catch {
+      return;
+    }
+  }
+
+  visited.add(source);
+  dfs(source, 0, [source]);
+
+  return rankPaths(
+    foundPaths.map((path) => ({
+      path,
+      labels: path.map((node) => (graph.hasNode(node) ? graph.getNodeAttribute(node, 'label') || node : node)),
+      length: path.length - 1,
+      nodeTypes: path.map((node) =>
+        graph.hasNode(node) ? graph.getNodeAttribute(node, 'nodeType') || 'Unknown' : 'Unknown',
+      ),
+      exists: true,
+    })),
+  );
 }

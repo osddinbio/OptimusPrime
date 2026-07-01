@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { GraphAction, GraphToolResult, RetrievalPlanStep, ResolvedEntity } from './graph-agent.types';
 import type { SerializedGraphPayload } from '@/optimuskg/optimuskg.service';
 import { GraphAnalysisService } from './graph-analysis.service';
@@ -8,6 +8,8 @@ import { CypherAgentService } from './cypher-agent.service';
 
 @Injectable()
 export class GraphRetrieverService {
+  private readonly logger = new Logger(GraphRetrieverService.name);
+
   constructor(
     private readonly graphAnalysisService: GraphAnalysisService,
     private readonly graphAlgorithmsService: GraphAlgorithmsService,
@@ -22,6 +24,9 @@ export class GraphRetrieverService {
     const warnings: string[] = [];
 
     for (const step of plan) {
+      this.logStep('start', step, {
+        resolvedEntityCount: resolvedEntities.length,
+      });
       try {
         if (step.executor === 'graph-analysis') {
           const result = await this.executeGraphAnalysis(step, graphDelta);
@@ -40,6 +45,13 @@ export class GraphRetrieverService {
           }
           evidence.push(...result.items);
           warnings.push(...(result.warnings ?? []));
+          this.logStep('finish', step, {
+            evidenceCount: result.items.length,
+            warningCount: result.warnings?.length ?? 0,
+            graphNodeCount: result.graph?.nodes.length ?? 0,
+            graphEdgeCount: result.graph?.edges.length ?? 0,
+            highlightNodeCount: result.highlightNodeIds?.length ?? 0,
+          });
           continue;
         }
 
@@ -57,6 +69,14 @@ export class GraphRetrieverService {
           }
           evidence.push(...result.items);
           warnings.push(...(result.warnings ?? []));
+          this.logStep('finish', step, {
+            evidenceCount: result.items.length,
+            warningCount: result.warnings?.length ?? 0,
+            graphNodeCount: result.graph?.nodes.length ?? 0,
+            graphEdgeCount: result.graph?.edges.length ?? 0,
+            highlightNodeCount: result.highlightNodeIds?.length ?? 0,
+            highlightPathNodeCount: result.highlightPath?.nodeIds.length ?? 0,
+          });
           continue;
         }
 
@@ -82,12 +102,24 @@ export class GraphRetrieverService {
               cost: result.cost,
             },
           });
+          this.logStep('finish', step, {
+            evidenceCount: 1,
+            rowCount: result.rows.length,
+            cost: result.cost,
+          });
           continue;
         }
 
         warnings.push(`Graph retrieval executor "${step.executor}" is not implemented.`);
+        this.logStep('finish', step, {
+          warningCount: 1,
+          warning: `Graph retrieval executor "${step.executor}" is not implemented.`,
+        });
       } catch (error) {
         warnings.push(this.formatStepError(step, error));
+        this.logStep('error', step, {
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
     }
 
@@ -497,5 +529,18 @@ export class GraphRetrieverService {
         : 'Unknown graph retrieval failure.';
 
     return `Step "${step.operation}" failed: ${message}`;
+  }
+
+  private logStep(event: 'start' | 'finish' | 'error', step: RetrievalPlanStep, extra: Record<string, unknown>) {
+    this.logger.log(
+      `[OptimusKGAgent] retrieval.${event} ${JSON.stringify({
+        id: step.id,
+        executor: step.executor,
+        operation: step.operation,
+        tool: step.tool,
+        params: step.params,
+        ...extra,
+      })}`,
+    );
   }
 }

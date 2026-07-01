@@ -256,6 +256,122 @@ test('planner uses community-analysis for graph community detection', () => {
   assert.equal(plan[0]?.tool, 'runCommunityAnalysis');
 });
 
+test('planner uses visible graph genes as fallback seeds for graph expansion', () => {
+  const graphContext: GraphContextResult = {
+    ...baseGraphContext,
+    visibleNodes: [
+      { id: 'drug-1', label: 'SULFACETAMIDE', nodeType: 'Drug' },
+      { id: 'gene-1', label: 'GENE1', nodeType: 'Gene' },
+      { id: 'gene-2', label: 'GENE2', nodeType: 'Gene' },
+    ],
+    visibleNodeIds: ['drug-1', 'gene-1', 'gene-2'],
+    graphScope: {
+      mode: 'visible-subgraph',
+      selectedNodeCount: 0,
+      selectedEdgeCount: 0,
+      visibleNodeCount: 3,
+      visibleEdgeCount: 0,
+    },
+    graphReferences: {
+      ...baseGraphContext.graphReferences,
+      referencesVisibleGraph: true,
+    },
+  };
+  const intent: QueryIntentClassification = {
+    primary: 'graph-expansion',
+    operation: 'graph-expansion',
+    requestedEntityTypes: ['Gene'],
+    allowContextFallback: true,
+  };
+
+  const plan = service.plan({
+    query: 'expand this graph around any gene present in this graph',
+    queryRoute: baseRoute('GRAPH_QUERY'),
+    graphContext,
+    intent,
+    extractedQuery: {
+      ...baseExtractedQuery,
+      concepts: [
+        {
+          text: 'gene',
+          span: { start: 29, end: 33 },
+          category: 'entity-class',
+          source: 'query',
+        },
+      ],
+    },
+    resolvedEntities: [],
+    state: {
+      ...baseState,
+      visibleNodeIds: graphContext.visibleNodeIds,
+    },
+  });
+
+  assert.equal(plan[0]?.operation, 'expand-network');
+  assert.equal(plan[0]?.tool, 'expandSubgraph');
+  assert.deepEqual([...(plan[0]?.params.nodeIds as string[])].sort(), ['gene-1', 'gene-2']);
+  assert.deepEqual([...(plan[0]?.params.seedNodeIds as string[])].sort(), ['gene-1', 'gene-2']);
+});
+
+test('planner samples visible gene protein nodes for drug target expansion', () => {
+  const graphContext: GraphContextResult = {
+    ...baseGraphContext,
+    visibleNodes: [
+      { id: 'drug-1', label: 'Drug 1', nodeType: 'Drug' },
+      { id: 'gene-1', label: 'GENE1', nodeType: 'Gene' },
+      { id: 'protein-1', label: 'PROTEIN1', nodeType: 'Protein' },
+      { id: 'disease-1', label: 'Disease 1', nodeType: 'Disease' },
+    ],
+    visibleNodeIds: ['drug-1', 'gene-1', 'protein-1', 'disease-1'],
+    graphScope: {
+      mode: 'visible-subgraph',
+      selectedNodeCount: 0,
+      selectedEdgeCount: 0,
+      visibleNodeCount: 4,
+      visibleEdgeCount: 0,
+    },
+    graphReferences: {
+      ...baseGraphContext.graphReferences,
+      referencesVisibleGraph: true,
+    },
+  };
+  const intent: QueryIntentClassification = {
+    primary: 'graph-expansion',
+    operation: 'graph-expansion',
+    requestedEntityTypes: [],
+    allowContextFallback: true,
+  };
+
+  const plan = service.plan({
+    query: 'expand around a drug target in this graph',
+    queryRoute: baseRoute('GRAPH_QUERY'),
+    graphContext,
+    intent,
+    extractedQuery: {
+      ...baseExtractedQuery,
+      concepts: [
+        {
+          text: 'target',
+          span: { start: 21, end: 27 },
+          category: 'entity-class',
+          source: 'query',
+        },
+      ],
+    },
+    resolvedEntities: [],
+    state: {
+      ...baseState,
+      sessionId: 'drug-target-session',
+      visibleNodeIds: graphContext.visibleNodeIds,
+    },
+  });
+
+  assert.equal(plan[0]?.operation, 'expand-network');
+  assert.equal(plan[0]?.tool, 'expandSubgraph');
+  assert.deepEqual([...(plan[0]?.params.seedNodeIds as string[])].sort(), ['gene-1', 'protein-1']);
+  assert.deepEqual([...(plan[0]?.params.nodeIds as string[])].sort(), ['gene-1', 'protein-1']);
+});
+
 test('planner uses path-analysis for two-entity path search', () => {
   const resolvedEntities: ResolvedEntity[] = [
     {

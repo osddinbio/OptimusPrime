@@ -1,12 +1,7 @@
-import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import {
-  createProviderRegistry,
-  type ProviderRegistryProvider,
-  streamText,
-} from 'ai';
-import { createOpenAICompatible, type OpenAICompatibleProvider } from '@ai-sdk/openai-compatible';
-import { MODEL_IDS, type ModelId } from '@/llm/model.constants';
+import { Injectable, Logger } from '@nestjs/common';
+import { streamText } from 'ai';
+import type { ModelId } from '@/llm/model.constants';
+import { ModelProviderService } from '@/llm/model-provider.service';
 import { GRAPH_AGENT_REASONING_SYSTEM_PROMPT } from '@/llm/system-prompts';
 import type {
   ConversationSemanticMemory,
@@ -20,22 +15,9 @@ import type {
 
 @Injectable()
 export class ReasoningAgentService {
-  private readonly modelRegistry?: ProviderRegistryProvider<{ openai: OpenAICompatibleProvider }, ':'>;
+  private readonly logger = new Logger(ReasoningAgentService.name);
 
-  constructor(private readonly configService: ConfigService) {
-    const apiKey = this.configService.get<string>('OPENAI_API_KEY');
-    if (!apiKey) {
-      return;
-    }
-
-    this.modelRegistry = createProviderRegistry({
-      openai: createOpenAICompatible({
-        name: 'openai',
-        apiKey,
-        baseURL: 'https://api.openai.com/v1',
-      }),
-    });
-  }
+  constructor(private readonly modelProviderService: ModelProviderService) {}
 
   streamAnswer(params: {
     model?: ModelId;
@@ -48,12 +30,24 @@ export class ReasoningAgentService {
     graphValidation?: GraphValidationSummary;
     memory?: ConversationSemanticMemory;
   }) {
-    if (!this.modelRegistry) {
+    const modelRegistry = this.modelProviderService.getRegistry();
+    if (!modelRegistry) {
       return null;
     }
 
+    const resolvedModel = this.modelProviderService.resolveModel(params.model, 'high');
+    this.logger.log(
+      `[OptimusKGAgent] llm.stream ${JSON.stringify({
+        functionId: 'graph-agent-reasoning-agent',
+        requestedModel: params.model ?? null,
+        resolvedModel,
+        reasoningLevel: 'high',
+        evidenceCount: params.evidence.items.length,
+      })}`,
+    );
+
     return streamText({
-      model: this.modelRegistry.languageModel(this.resolveModel(params.model)),
+      model: modelRegistry.languageModel(resolvedModel),
       system: GRAPH_AGENT_REASONING_SYSTEM_PROMPT,
       messages: [
         {
@@ -82,10 +76,6 @@ export class ReasoningAgentService {
         functionId: 'graph-agent-reasoning-agent',
       },
     });
-  }
-
-  private resolveModel(model?: ModelId): `openai:${string}` {
-    return model?.startsWith('openai:') ? (model as `openai:${string}`) : MODEL_IDS.GPT_4_1_MINI;
   }
 
   createFallbackAnswer(query: string, evidence: GraphEvidenceBundle) {

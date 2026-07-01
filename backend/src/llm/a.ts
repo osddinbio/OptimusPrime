@@ -69,10 +69,6 @@ export class LangGraphService {
 	    private configService: ConfigService,
 	    private readonly toolUniverseMcpService: ToolUniverseMcpService,
 	  ) {
-	    const nvidiaApiKey =
-	      this.configService.get<string>(
-	        'NVIDIA_API_KEY',
-	      );
 	    const openAiApiKey =
 	      this.configService.get<string>(
 	        'OPENAI_API_KEY',
@@ -102,16 +98,6 @@ export class LangGraphService {
 	        }),
 	    };
 
-	    if (nvidiaApiKey) {
-	      providers.nvidia =
-	        createOpenAICompatible({
-	          name: 'nvidia',
-	          apiKey: nvidiaApiKey,
-	          baseURL:
-	            'https://integrate.api.nvidia.com/v1',
-	        });
-	    }
-
 		    this.modelRegistry =
 		      createProviderRegistry(
 		        providers,
@@ -137,10 +123,10 @@ private readonly KG_PLANNING_PROMPT =KG_PLANNING_PROMPT;
   private toProviderModelName(
     modelId: `${string}:${string}`,
   ): string {
-    const [provider, model] =
+    const [, model] =
       modelId.split(':');
 
-    if (provider === 'nvidia' && model) {
+    if (model) {
       return model;
     }
 

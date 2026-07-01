@@ -1,38 +1,17 @@
-import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { createOpenAICompatible, type OpenAICompatibleProvider } from '@ai-sdk/openai-compatible';
-import {
-  createProviderRegistry,
-  generateObject,
-  type ProviderRegistryProvider,
-} from 'ai';
-import { MODEL_IDS, type ModelId } from '@/llm/model.constants';
+import { Injectable, Logger } from '@nestjs/common';
+import { generateObject } from 'ai';
+import type { ModelId } from '@/llm/model.constants';
+import { ModelProviderService, type ReasoningLevel } from '@/llm/model-provider.service';
 import type { ZodType } from 'zod';
 
 @Injectable()
 export class GraphAgentLlmService {
-  private readonly modelRegistry?: ProviderRegistryProvider<
-    { openai: OpenAICompatibleProvider },
-    ':'
-  >;
+  private readonly logger = new Logger(GraphAgentLlmService.name);
 
-  constructor(private readonly configService: ConfigService) {
-    const apiKey = this.configService.get<string>('OPENAI_API_KEY');
-    if (!apiKey) {
-      return;
-    }
-
-    this.modelRegistry = createProviderRegistry({
-      openai: createOpenAICompatible({
-        name: 'openai',
-        apiKey,
-        baseURL: 'https://api.openai.com/v1',
-      }),
-    });
-  }
+  constructor(private readonly modelProviderService: ModelProviderService) {}
 
   isAvailable() {
-    return Boolean(this.modelRegistry);
+    return this.modelProviderService.isAvailable();
   }
 
   async generateStructuredObject<T>(params: {
@@ -41,16 +20,28 @@ export class GraphAgentLlmService {
     prompt: string;
     functionId: string;
     model?: ModelId;
+    reasoningLevel?: ReasoningLevel;
     temperature?: number;
     maxOutputTokens?: number;
   }): Promise<T | undefined> {
-    if (!this.modelRegistry) {
+    const modelRegistry = this.modelProviderService.getRegistry();
+    if (!modelRegistry) {
       return undefined;
     }
 
     try {
+      const resolvedModel = this.modelProviderService.resolveModel(params.model, params.reasoningLevel ?? 'low');
+      this.logger.log(
+        `[OptimusKGAgent] llm.call ${JSON.stringify({
+          functionId: params.functionId,
+          requestedModel: params.model ?? null,
+          resolvedModel,
+          reasoningLevel: params.reasoningLevel ?? 'low',
+          maxOutputTokens: params.maxOutputTokens ?? 900,
+        })}`,
+      );
       const { object } = await generateObject({
-        model: this.modelRegistry.languageModel(this.resolveModel(params.model)),
+        model: modelRegistry.languageModel(resolvedModel),
         schema: params.schema,
         system: params.system,
         prompt: params.prompt,
@@ -66,9 +57,5 @@ export class GraphAgentLlmService {
     } catch {
       return undefined;
     }
-  }
-
-  private resolveModel(model?: ModelId): `openai:${string}` {
-    return model?.startsWith('openai:') ? (model as `openai:${string}`) : MODEL_IDS.GPT_4_1_MINI;
   }
 }

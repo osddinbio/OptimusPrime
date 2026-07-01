@@ -35,6 +35,7 @@ export class QueryDecompositionAgentService {
     const result = await this.graphAgentLlmService.generateStructuredObject({
       schema: QUERY_DECOMPOSITION_SCHEMA,
       model: params.model,
+      reasoningLevel: 'low',
       functionId: 'graph-agent-query-decomposition',
       temperature: 0,
       maxOutputTokens: 700,

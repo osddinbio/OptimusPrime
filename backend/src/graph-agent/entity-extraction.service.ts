@@ -242,6 +242,7 @@ export class EntityExtractionService {
         ? await this.graphAgentLlmService.generateStructuredObject({
             schema: HYBRID_EXTRACTION_SCHEMA,
             model: params.model,
+            reasoningLevel: 'low',
             functionId: 'graph-agent-entity-extraction',
             temperature: 0,
             maxOutputTokens: 700,

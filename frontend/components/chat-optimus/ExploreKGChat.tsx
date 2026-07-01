@@ -857,7 +857,7 @@ export function ExploreKGChat() {
                 <ModelSelectorInput placeholder='Search models...' />
                 <ModelSelectorList>
                   <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
-                  {['OpenAI', 'DeepSeek AI', 'Meta'].map((chef) => (
+                  {['OpenAI'].map((chef) => (
                     <ModelSelectorGroup heading={chef} key={chef}>
                       {LLM_MODELS.filter((entry) => entry.chef === chef).map((entry) => (
                         <ModelSelectorItem

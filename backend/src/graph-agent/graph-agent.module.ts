@@ -31,11 +31,13 @@ import { RetrievalOperationsService } from './retrieval-operations.service';
 import { RetrievalPlanningAgentService } from './retrieval-planning-agent.service';
 import { ExploreAnswerNetworkService } from './explore-answer-network.service';
 import { FollowUpSuggestionService } from './follow-up-suggestion.service';
+import { LlmModule } from '@/llm/llm.module';
 
 @Module({
   imports: [
     AlgorithmModule,
     OptimusKgModule,
+    LlmModule,
     ThrottlerModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

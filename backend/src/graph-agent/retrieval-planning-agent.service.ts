@@ -50,7 +50,19 @@ export class RetrievalPlanningAgentService {
     const detailNodeIds = Array.from(
       new Set([primary?.id, secondary?.id].filter((nodeId): nodeId is string => Boolean(nodeId))),
     );
-    const expansionSeedNodeIds = this.pickExpansionSeeds(resolvedEntities, primary, state, graphContext);
+    const expansionSeedNodeIds = this.pickExpansionSeeds({
+      query,
+      resolvedEntities,
+      primary,
+      state,
+      graphContext,
+      intent,
+    });
+    const explicitExpansionSeedNodeIds = this.pickExplicitExpansionSeedNodeIds({
+      expansionSeedNodeIds,
+      resolvedEntities,
+      graphContext,
+    });
     const expansionNodeTypes = this.pickExpansionNodeTypes(query, intent, resolvedEntities, extractedQuery);
     const graphNodeIds = seedEntities.map((entity) => entity.id).slice(0, 120);
     const mixedGraphNodeIds = Array.from(
@@ -988,6 +1000,7 @@ export class RetrievalPlanningAgentService {
           description: 'Expand the current graph state from active anchors and explicitly mentioned entities.',
           params: {
             nodeIds: expansionSeedNodeIds,
+            seedNodeIds: explicitExpansionSeedNodeIds,
             hops: intent.radius ?? 2,
             maxNodes: 200,
             degreeLimit: 24,
@@ -1764,12 +1777,15 @@ export class RetrievalPlanningAgentService {
     return contextAnchors.find((entity) => entity.id !== primary.id);
   }
 
-  private pickExpansionSeeds(
-    resolvedEntities: ResolvedEntity[],
-    primary: ResolvedEntity | undefined,
-    state: ConversationGraphState,
-    graphContext: GraphContextResult,
-  ) {
+  private pickExpansionSeeds(params: {
+    query: string;
+    resolvedEntities: ResolvedEntity[];
+    primary: ResolvedEntity | undefined;
+    state: ConversationGraphState;
+    graphContext: GraphContextResult;
+    intent: QueryIntentClassification;
+  }) {
+    const { query, resolvedEntities, primary, state, graphContext, intent } = params;
     const selectedIds = graphContext.activeAnchors.map((node) => node.id).filter((nodeId) => nodeId.length > 0);
     if (selectedIds.length > 0) {
       return Array.from(new Set(selectedIds)).slice(0, 5);
@@ -1780,13 +1796,36 @@ export class RetrievalPlanningAgentService {
     const resolvedIds = state.resolvedNodeIds.filter((nodeId) => nodeId.length > 0);
     const explicitIds = resolvedEntities.map((entity) => entity.id).filter((nodeId) => nodeId.length > 0);
 
-    return Array.from(
+    const stateSeedIds = Array.from(
       new Set(
         [primary?.id, ...explicitIds, ...activeIds, ...state.selectedNodeIds, ...frontierIds, ...resolvedIds].filter(
           Boolean,
         ),
       ),
     ).slice(0, 5) as string[];
+
+    if (stateSeedIds.length > 0) {
+      return stateSeedIds;
+    }
+
+    if (!intent.allowContextFallback) {
+      return [];
+    }
+
+    const inferredSeedTypes = this.inferExpansionSeedTypes(query, intent);
+    const visibleTypeMatches = graphContext.visibleNodes.filter((node) => {
+      if (node.id.length === 0) {
+        return false;
+      }
+
+      if (inferredSeedTypes.length === 0) {
+        return true;
+      }
+
+      return inferredSeedTypes.includes((node.nodeType ?? '').toLowerCase());
+    });
+
+    return this.sampleVisibleSeedNodeIds(visibleTypeMatches, `${state.sessionId}:${query}`, 5);
   }
 
   private pickExpansionNodeTypes(
@@ -1844,6 +1883,88 @@ export class RetrievalPlanningAgentService {
     }
 
     return [...nodeTypes].slice(0, 8);
+  }
+
+  private pickExplicitExpansionSeedNodeIds(params: {
+    expansionSeedNodeIds: string[];
+    resolvedEntities: ResolvedEntity[];
+    graphContext: GraphContextResult;
+  }) {
+    const { expansionSeedNodeIds, resolvedEntities, graphContext } = params;
+    const expansionSeedIdSet = new Set(expansionSeedNodeIds);
+    const seedNodeIds = new Set<string>();
+
+    for (const entity of resolvedEntities) {
+      if (expansionSeedIdSet.has(entity.id)) {
+        seedNodeIds.add(entity.id);
+      }
+    }
+
+    for (const node of graphContext.visibleNodes) {
+      if (expansionSeedIdSet.has(node.id)) {
+        seedNodeIds.add(node.id);
+      }
+    }
+
+    return [...seedNodeIds].slice(0, 12);
+  }
+
+  private inferExpansionSeedTypes(query: string, intent: QueryIntentClassification) {
+    const normalized = query.toLowerCase();
+    const inferredTypes = new Set<string>();
+
+    if (/\btargets?\b/.test(normalized)) {
+      inferredTypes.add('gene');
+      inferredTypes.add('protein');
+    }
+    if (/\bgenes?\b/.test(normalized)) {
+      inferredTypes.add('gene');
+      inferredTypes.add('protein');
+    }
+    if (/\bproteins?\b/.test(normalized)) {
+      inferredTypes.add('protein');
+      inferredTypes.add('gene');
+    }
+    if (/\bdrugs?\b/.test(normalized) && !/\btargets?\b/.test(normalized)) {
+      inferredTypes.add('drug');
+    }
+    if (/\bpathways?\b|\bprocess(?:es)?\b/.test(normalized)) {
+      inferredTypes.add('pathway');
+      inferredTypes.add('biologicalprocess');
+    }
+    if (/\bdiseases?\b|\bphenotypes?\b|\bsymptoms?\b/.test(normalized)) {
+      inferredTypes.add('disease');
+      inferredTypes.add('phenotype');
+    }
+
+    for (const type of intent.requestedEntityTypes) {
+      inferredTypes.add(type.toLowerCase());
+    }
+
+    return [...inferredTypes];
+  }
+
+  private sampleVisibleSeedNodeIds(
+    visibleNodes: GraphContextResult['visibleNodes'],
+    salt: string,
+    limit: number,
+  ) {
+    return visibleNodes
+      .map((node) => ({
+        id: node.id,
+        score: this.hashSeed(`${salt}:${node.id}`),
+      }))
+      .sort((a, b) => a.score - b.score || a.id.localeCompare(b.id))
+      .slice(0, limit)
+      .map((node) => node.id);
+  }
+
+  private hashSeed(value: string) {
+    let hash = 0;
+    for (let index = 0; index < value.length; index += 1) {
+      hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
+    }
+    return hash;
   }
 
   private pickRelationshipTypes(query: string, intent: QueryIntentClassification, extractedQuery: ExtractedQuery) {

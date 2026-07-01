@@ -984,12 +984,14 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   const setGraphSelection = useKGStore((state) => state.setGraphSelection);
   const selectedNodes = useKGStore((state) => state.selectedNodes);
   const selectedEdges = useKGStore((state) => state.selectedEdges);
+  const totalNodes = useKGStore((state) => state.networkStatistics.totalNodes);
+  const totalEdges = useKGStore((state) => state.networkStatistics.totalEdges);
   const [lastDebugPayload, setLastDebugPayload] = React.useState<GraphAgentDebugPayload | null>(null);
 
   const [sessionId, setSessionId] = React.useState(() => generateSessionId());
   const liveContext = React.useMemo(
     () => buildGraphAgentContext(selectedNodes, selectedEdges, sigmaInstance),
-    [selectedNodes, selectedEdges, sigmaInstance],
+    [selectedNodes, selectedEdges, sigmaInstance, totalNodes, totalEdges],
   );
 
   const { messages, setMessages, sendMessage, status, regenerate, stop, clearError } = useChat<GraphAgentUIMessage>({
@@ -1470,7 +1472,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                   <ModelSelectorInput placeholder='Search models...' />
                   <ModelSelectorList>
                     <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
-                    {['OpenAI', 'DeepSeek AI', 'Meta'].map((chef) => (
+                    {['OpenAI'].map((chef) => (
                       <ModelSelectorGroup heading={chef} key={chef}>
                         {LLM_MODELS.filter((entry) => entry.chef === chef).map((entry) => (
                           <ModelSelectorItem

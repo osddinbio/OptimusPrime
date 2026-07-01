@@ -27,6 +27,7 @@ export class ClarificationAgentService {
     const llmSelection = await this.graphAgentLlmService.generateStructuredObject({
       schema: CLARIFICATION_SELECTION_SCHEMA,
       model: params.model,
+      reasoningLevel: 'low',
       functionId: 'graph-agent-clarification-selection',
       temperature: 0,
       maxOutputTokens: 250,
