@@ -3,6 +3,9 @@ import nextra from "nextra";
 
 const nextConfig: NextConfig = {
   output: "export",
+  experimental: {
+    externalDir: true,
+  },
   images: {
     unoptimized: true,
     dangerouslyAllowSVG: true,

@@ -241,15 +241,19 @@ export class RetrievalPlanningAgentService {
         this.createStep({
           prefix: 'community-detection',
           intent: 'community-detection',
-          operation: communityOperation.operation,
+          operation: 'community-analysis',
           executor: 'graph-analysis',
-          tool: communityOperation.tool,
+          tool: 'runCommunityAnalysis',
           description: `${communityOperation.description} in the ${graphAnalysisScope.label}.`,
           params: {
             nodeIds: graphAnalysisScope.nodeIds,
             edgeIds: graphAnalysisScope.edgeIds,
             focusTypes: communityOperation.focusTypes,
             title: communityOperation.title,
+            resolution: 1,
+            weighted: false,
+            minCommunitySize: 3,
+            operationFamily: 'Community Analysis',
           },
         }),
       ];
@@ -366,7 +370,7 @@ export class RetrievalPlanningAgentService {
 
     if (intent.operation === 'drug-discovery') {
       if (seedEntities.length > 0 && seedEntities.every((entity) => /(gene|protein)/i.test(entity.typeName))) {
-        return [
+        const steps: RetrievalPlanStep[] = [
           this.createStep({
             prefix: 'entity-details',
             intent: 'drug-discovery',
@@ -395,6 +399,27 @@ export class RetrievalPlanningAgentService {
             },
           }),
         ];
+        if (aggregateMode !== 'shared') {
+          steps.push(
+            this.createStep({
+              prefix: 'drug-discovery-dwpc',
+              intent: 'drug-discovery',
+              operation: 'dwpc-analysis',
+              executor: 'graph-analysis',
+              tool: 'runDwpcAnalysis',
+              description: `Rank drug candidates for ${seedEntities.map((entity) => entity.displayName).join(', ')} using DWPC.`,
+              params: {
+                nodeIds: seedEntities.map((entity) => entity.id).slice(0, 8),
+                targetTypes: ['Drug'],
+                maxHops: 4,
+                limit: 10,
+                title: 'DWPC-ranked drug candidates',
+                operationFamily: 'DWPC Analysis',
+              },
+            }),
+          );
+        }
+        return steps;
       }
 
       if (primary) {
@@ -658,14 +683,16 @@ export class RetrievalPlanningAgentService {
         this.createStep({
           prefix: 'shortest-path',
           intent: 'shortest-path',
-          operation: 'find-shortest-path',
-          executor: 'retrieval-operations',
-          tool: 'shortestPath',
-          description: `Find the shortest explanatory path between ${primary.displayName} and ${secondary.displayName}.`,
+          operation: 'path-analysis',
+          executor: 'graph-analysis',
+          tool: 'runPathAnalysis',
+          description: `Find the strongest explanatory paths between ${primary.displayName} and ${secondary.displayName}.`,
           params: {
             sourceId: primary.id,
             targetId: secondary.id,
             maxDepth: 6,
+            maxPaths: 8,
+            operationFamily: 'Path Analysis',
           },
         }),
       ];
@@ -799,7 +826,7 @@ export class RetrievalPlanningAgentService {
 
     if (primary && intent.operation === 'drug-search') {
       if (seedEntities.length > 1 && seedEntities.every((entity) => /(gene|protein)/i.test(entity.typeName))) {
-        return [
+        const steps: RetrievalPlanStep[] = [
           this.createStep({
             prefix: 'entity-details',
             intent: 'drug-search',
@@ -830,6 +857,27 @@ export class RetrievalPlanningAgentService {
             },
           }),
         ];
+        if (aggregateMode !== 'shared') {
+          steps.push(
+            this.createStep({
+              prefix: 'drug-search-dwpc',
+              intent: 'drug-search',
+              operation: 'dwpc-analysis',
+              executor: 'graph-analysis',
+              tool: 'runDwpcAnalysis',
+              description: `Rank drugs connected to ${seedEntities.map((entity) => entity.displayName).join(', ')} using DWPC.`,
+              params: {
+                nodeIds: seedEntities.map((entity) => entity.id).slice(0, 8),
+                targetTypes: ['Drug'],
+                maxHops: 4,
+                limit: 10,
+                title: 'DWPC-ranked drugs',
+                operationFamily: 'DWPC Analysis',
+              },
+            }),
+          );
+        }
+        return steps;
       }
 
       return [

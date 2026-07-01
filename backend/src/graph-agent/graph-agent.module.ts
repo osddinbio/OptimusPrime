@@ -3,6 +3,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
 import Redis from 'ioredis';
+import { AlgorithmModule } from '@/algorithm/algorithm.module';
 import { OptimusKgModule } from '@/optimuskg/optimuskg.module';
 import { ThrottlerBehindProxyGuard } from '@/llm/llm-throttle.guard';
 import { ClarificationAgentService } from './clarification-agent.service';
@@ -17,6 +18,8 @@ import { GraphAgentLlmService } from './graph-agent-llm.service';
 import { GraphAgentController } from './graph-agent.controller';
 import { GraphAgentService } from './graph-agent.service';
 import { GraphInterpretationService } from './graph-interpretation.service';
+import { GraphAlgorithmsService } from './graph-algorithms.service';
+import { GraphMaterializationService } from './graph-materialization.service';
 import { GraphRetrieverService } from './graph-retriever.service';
 import { IntentAgentService } from './intent-agent.service';
 import { QueryRouterService } from './query-router.service';
@@ -29,6 +32,7 @@ import { ExploreAnswerNetworkService } from './explore-answer-network.service';
 
 @Module({
   imports: [
+    AlgorithmModule,
     OptimusKgModule,
     ThrottlerModule.forRootAsync({
       imports: [ConfigModule],
@@ -74,6 +78,8 @@ import { ExploreAnswerNetworkService } from './explore-answer-network.service';
     CypherAgentService,
     GraphAnalysisService,
     GraphInterpretationService,
+    GraphMaterializationService,
+    GraphAlgorithmsService,
     GraphRetrieverService,
     EvidenceAgentService,
     ReplanningAgentService,

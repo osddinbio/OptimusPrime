@@ -43,3 +43,4 @@
 
 - Phase 2 adds the dedicated algorithms layer.
 - Phase 2 must reuse the audited existing implementations in `ALGORITHM_REUSE_AUDIT.md` instead of introducing fresh versions of Leiden, DWPC, or path finding.
+- Phase 2 now routes typed planner operations through `GraphAlgorithmsService` with bounded graph materialization and Redis-cacheable deterministic outputs.

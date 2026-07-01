@@ -186,3 +186,115 @@ test('planner uses meta-path-analysis for single-anchor pathway search', () => {
   assert.equal(plan[1]?.operation, 'meta-path-analysis');
   assert.equal(plan[1]?.tool, 'traverseTypedPaths');
 });
+
+test('planner uses community-analysis for graph community detection', () => {
+  const resolvedEntities: ResolvedEntity[] = [
+    {
+      id: 'n1',
+      query: 'ALS',
+      displayName: 'ALS',
+      typeCode: 'Disease',
+      typeName: 'Disease',
+      confidence: 0.95,
+      matchedOn: ['displayName:exact'],
+      source: 'selected',
+    },
+    {
+      id: 'n2',
+      query: 'MAPT',
+      displayName: 'MAPT',
+      typeCode: 'Gene',
+      typeName: 'Gene',
+      confidence: 0.95,
+      matchedOn: ['displayName:exact'],
+      source: 'selected',
+    },
+  ];
+  const graphContext: GraphContextResult = {
+    ...baseGraphContext,
+    activeAnchors: resolvedEntities.map((entity) => ({
+      id: entity.id,
+      label: entity.displayName,
+      nodeType: entity.typeName,
+    })),
+    selectedNodes: [
+      { id: 'n1', label: 'ALS', nodeType: 'Disease' },
+      { id: 'n2', label: 'MAPT', nodeType: 'Gene' },
+    ],
+    graphScope: {
+      mode: 'selection',
+      selectedNodeCount: 2,
+      selectedEdgeCount: 1,
+      visibleNodeCount: 2,
+      visibleEdgeCount: 1,
+    },
+  };
+  const intent: QueryIntentClassification = {
+    primary: 'community-detection',
+    operation: 'community-detection',
+    requestedEntityTypes: ['Disease'],
+    allowContextFallback: false,
+  };
+  const plan = service.plan({
+    query: 'Detect disease communities in this graph',
+    queryRoute: baseRoute('GRAPH_QUERY'),
+    graphContext,
+    intent,
+    extractedQuery: {
+      ...baseExtractedQuery,
+      selectionReferences: ['this graph'],
+    },
+    resolvedEntities,
+    state: {
+      ...baseState,
+      activeEntities: resolvedEntities,
+      selectedNodeIds: resolvedEntities.map((entity) => entity.id),
+    },
+  });
+
+  assert.equal(plan[0]?.operation, 'community-analysis');
+  assert.equal(plan[0]?.tool, 'runCommunityAnalysis');
+});
+
+test('planner uses path-analysis for two-entity path search', () => {
+  const resolvedEntities: ResolvedEntity[] = [
+    {
+      id: 'apoe',
+      query: 'APOE',
+      displayName: 'APOE',
+      typeCode: 'Gene',
+      typeName: 'Gene',
+      confidence: 0.95,
+      matchedOn: ['displayName:exact'],
+      source: 'query',
+    },
+    {
+      id: 'mapt',
+      query: 'MAPT',
+      displayName: 'MAPT',
+      typeCode: 'Gene',
+      typeName: 'Gene',
+      confidence: 0.95,
+      matchedOn: ['displayName:exact'],
+      source: 'query',
+    },
+  ];
+  const intent: QueryIntentClassification = {
+    primary: 'graph-connections',
+    operation: 'path-search',
+    requestedEntityTypes: [],
+    allowContextFallback: false,
+  };
+  const plan = service.plan({
+    query: 'Explain the strongest path between APOE and MAPT',
+    queryRoute: baseRoute('ENTITY_QUERY'),
+    graphContext: baseGraphContext,
+    intent,
+    extractedQuery: baseExtractedQuery,
+    resolvedEntities,
+    state: baseState,
+  });
+
+  assert.equal(plan[2]?.operation, 'path-analysis');
+  assert.equal(plan[2]?.tool, 'runPathAnalysis');
+});

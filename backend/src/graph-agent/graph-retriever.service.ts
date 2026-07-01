@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { GraphAction, GraphToolResult, RetrievalPlanStep, ResolvedEntity } from './graph-agent.types';
 import type { SerializedGraphPayload } from '@/optimuskg/optimuskg.service';
 import { GraphAnalysisService } from './graph-analysis.service';
+import { GraphAlgorithmsService } from './graph-algorithms.service';
 import { RetrievalOperationsService } from './retrieval-operations.service';
 import { CypherAgentService } from './cypher-agent.service';
 
@@ -9,6 +10,7 @@ import { CypherAgentService } from './cypher-agent.service';
 export class GraphRetrieverService {
   constructor(
     private readonly graphAnalysisService: GraphAnalysisService,
+    private readonly graphAlgorithmsService: GraphAlgorithmsService,
     private readonly retrievalOperationsService: RetrievalOperationsService,
     private readonly cypherAgentService: CypherAgentService,
   ) {}
@@ -22,9 +24,12 @@ export class GraphRetrieverService {
     for (const step of plan) {
       try {
         if (step.executor === 'graph-analysis') {
-          const result = await this.executeGraphAnalysis(step);
+          const result = await this.executeGraphAnalysis(step, graphDelta);
           graphDelta = this.mergeGraphDelta(graphDelta, result.graph);
           graphActions.push(...this.buildGraphActionsFromResult(step.id, result.graph, result.highlightNodeIds));
+          if ('graphActions' in result && Array.isArray(result.graphActions)) {
+            graphActions.push(...result.graphActions);
+          }
           if (result.graph && result.graph.nodes.length > 1 && step.operation === 'explain-connections') {
             graphActions.push({
               id: `${step.id}-path`,
@@ -97,8 +102,10 @@ export class GraphRetrieverService {
     };
   }
 
-  private async executeGraphAnalysis(step: RetrievalPlanStep) {
+  private async executeGraphAnalysis(step: RetrievalPlanStep, currentGraph?: SerializedGraphPayload) {
     switch (step.operation) {
+      case 'community-analysis':
+        return this.graphAlgorithmsService.runCommunityAnalysis(step.params, currentGraph);
       case 'summarize-selected-nodes':
         return this.graphAnalysisService.summarizeNodes(
           (step.params.nodeIds as string[] | undefined) ?? [],
@@ -270,6 +277,10 @@ export class GraphRetrieverService {
           (step.params.nodeIds as string[] | undefined) ?? [],
           (step.params.edgeIds as string[] | undefined) ?? [],
         );
+      case 'dwpc-analysis':
+        return this.graphAlgorithmsService.runDwpcAnalysis(step.params, currentGraph);
+      case 'path-analysis':
+        return this.graphAlgorithmsService.runPathAnalysis(step.params, currentGraph);
       case 'interpret-subgraph':
         return this.graphAnalysisService.interpretSubgraph(
           (step.params.nodeIds as string[] | undefined) ?? [],
