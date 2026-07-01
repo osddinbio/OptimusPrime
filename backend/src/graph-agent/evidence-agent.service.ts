@@ -77,6 +77,11 @@ export class EvidenceAgentService {
         'retrieve-clinical-guidelines',
         'retrieve-relationship-evidence',
         'find-shortest-path',
+        'meta-path-analysis',
+        'shared-entity-analysis',
+        'set-intersection',
+        'set-union',
+        'set-difference',
         'find-common-neighbors',
         'find-shared-pathways',
         'find-shared-diseases',
@@ -155,6 +160,11 @@ export class EvidenceAgentService {
             'build-multi-entity-network',
             'retrieve-relationship-evidence',
             'find-shortest-path',
+            'meta-path-analysis',
+            'shared-entity-analysis',
+            'set-intersection',
+            'set-union',
+            'set-difference',
             'find-common-neighbors',
             'find-shared-pathways',
             'find-shared-diseases',
@@ -296,9 +306,9 @@ export class EvidenceAgentService {
       directResolvedCoverage * 0.08 +
       selectedCoverage * 0.1 +
       Math.min(0.08, visibleCoverage * 0.015) +
-      Math.min(0.1, support * 0.03) +
-      Math.min(0.08, confidence * 0.04) +
-      Math.min(0.12, provenanceCount * 0.02) +
+      Math.min(0.14, support * 0.04) +
+      Math.min(0.04, confidence * 0.02) +
+      Math.min(0.04, Math.max(0, provenanceCount - 1) * 0.01) +
       Math.min(0.08, metadataRichness * 0.01) +
       descriptionBoost -
       pathPenalty

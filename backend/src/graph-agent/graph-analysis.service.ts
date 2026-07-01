@@ -3,6 +3,7 @@ import neo4j, { type Node as Neo4jNode, type Relationship as Neo4jRelationship }
 import { Neo4jService } from '@/neo4j/neo4j.service';
 import { OptimusKgService, type SerializedGraphPayload } from '@/optimuskg/optimuskg.service';
 import type { GraphEvidenceItem } from './graph-agent.types';
+import { type GraphSetOperation, scoreGraphEvidence } from './graph-reasoning.utils';
 import { compactRecord, parseStringArray, serializeGraphFromRecords, toNumber } from './graph-agent.utils';
 
 const GRAPH_ANALYSIS_QUERY_TIMEOUT_MS = 8000;
@@ -300,20 +301,41 @@ export class GraphAnalysisService {
     };
   }
 
+  async sharedEntityAnalysis(
+    nodeIds: string[],
+    targetTypes: string[],
+    minSupport = 2,
+    limit = 20,
+    title = 'Shared entities',
+  ) {
+    return this.setAnalysis(nodeIds, targetTypes, 'intersection', minSupport, limit, title);
+  }
+
+  async setAnalysis(
+    nodeIds: string[],
+    targetTypes: string[],
+    operation: GraphSetOperation,
+    minSupport = 2,
+    limit = 20,
+    title = 'Set analysis',
+  ) {
+    return this.findSharedTypedNeighbors(nodeIds, targetTypes, minSupport, limit, title, operation);
+  }
+
   async findSharedPathways(nodeIds: string[], minSupport = 2, limit = 20) {
-    return this.findSharedTypedNeighbors(nodeIds, ['Pathway'], minSupport, limit, 'Shared pathways');
+    return this.sharedEntityAnalysis(nodeIds, ['Pathway'], minSupport, limit, 'Shared pathways');
   }
 
   async findSharedDiseases(nodeIds: string[], minSupport = 2, limit = 20) {
-    return this.findSharedTypedNeighbors(nodeIds, ['Disease'], minSupport, limit, 'Shared diseases');
+    return this.sharedEntityAnalysis(nodeIds, ['Disease'], minSupport, limit, 'Shared diseases');
   }
 
   async findSharedGenes(nodeIds: string[], minSupport = 2, limit = 20) {
-    return this.findSharedTypedNeighbors(nodeIds, ['Gene', 'Protein'], minSupport, limit, 'Shared genes and proteins');
+    return this.sharedEntityAnalysis(nodeIds, ['Gene', 'Protein'], minSupport, limit, 'Shared genes and proteins');
   }
 
   async findCommonNeighbors(nodeIds: string[], targetTypes: string[], minSupport = 2, limit = 20) {
-    return this.findSharedTypedNeighbors(nodeIds, targetTypes, minSupport, limit, 'Shared neighbors');
+    return this.sharedEntityAnalysis(nodeIds, targetTypes, minSupport, limit, 'Shared neighbors');
   }
 
   async findHubNodes(nodeIds: string[]): Promise<GraphAnalysisResult> {
@@ -1214,11 +1236,14 @@ export class GraphAnalysisService {
     minSupport: number,
     limit: number,
     title = 'Shared neighbors',
+    operation: GraphSetOperation = 'intersection',
   ): Promise<GraphAnalysisResult> {
     const dedupedNodeIds = this.dedupeIds(nodeIds).slice(0, 8);
     if (dedupedNodeIds.length < 2) {
       return { items: [], warnings: ['At least two anchor nodes are required for shared-neighbor analysis.'] };
     }
+    const sourceId = dedupedNodeIds[0] ?? '';
+    const excludedNodeIds = dedupedNodeIds.slice(1);
 
     const session = this.neo4jService.getSession();
     try {
@@ -1232,7 +1257,17 @@ export class GraphAnalysisService {
               OR neighbor.typeCode IN $targetTypes
             )
           WITH neighbor, collect(DISTINCT anchor) AS anchors, collect(rel) AS rels
-          WHERE size(anchors) >= $minSupport
+          WHERE (
+            $operation = 'intersection'
+            AND size(anchors) >= $minSupport
+          ) OR (
+            $operation = 'union'
+            AND size(anchors) >= 1
+          ) OR (
+            $operation = 'difference'
+            AND any(anchor IN anchors WHERE anchor.id = $sourceId)
+            AND none(anchor IN anchors WHERE anchor.id IN $excludedNodeIds)
+          )
           RETURN neighbor, anchors, rels,
             size(anchors) AS support,
             reduce(total = 0.0, relationship IN rels | total + coalesce(relationship.score, 0.0)) AS totalScore
@@ -1243,6 +1278,9 @@ export class GraphAnalysisService {
           nodeIds: dedupedNodeIds,
           targetTypes,
           minSupport: neo4j.int(Math.max(1, minSupport)),
+          operation,
+          sourceId,
+          excludedNodeIds,
           limit: neo4j.int(Math.max(1, limit)),
         },
         { timeout: GRAPH_ANALYSIS_QUERY_TIMEOUT_MS },
@@ -1263,6 +1301,9 @@ export class GraphAnalysisService {
           const props = rel.properties as Record<string, unknown>;
           return [...parseStringArray(props.sourceDirect), ...parseStringArray(props.sourceIndirect)];
         });
+        const uniqueProvenance = Array.from(new Set(provenance));
+        const averageRelationshipConfidence = rels.length > 0 ? totalScore / rels.length : 0;
+        const connectivity = dedupedNodeIds.length > 0 ? support / dedupedNodeIds.length : 0;
 
         nodes.push(neighbor, ...anchors);
         relationships.push(...rels);
@@ -1272,16 +1313,26 @@ export class GraphAnalysisService {
           id: `shared-neighbor-${String(neighbor.properties.id)}-${index}`,
           kind: 'path',
           title: `${title}: ${String(neighbor.properties.displayName)}`,
-          summary: `${String(neighbor.properties.displayName)} is connected to ${support} anchors: ${anchors.map((anchor) => String(anchor.properties.displayName)).join(', ')}.${provenance.length > 0 ? ` Sources: ${Array.from(new Set(provenance)).slice(0, 6).join(', ')}.` : ''}`,
-          score: Math.min(0.96, 0.68 + support * 0.08 + Math.min(0.12, totalScore * 0.04)),
+          summary: `${String(neighbor.properties.displayName)} is connected to ${support} anchors: ${anchors.map((anchor) => String(anchor.properties.displayName)).join(', ')}.${uniqueProvenance.length > 0 ? ` Sources: ${uniqueProvenance.slice(0, 6).join(', ')}.` : ''}`,
+          score: scoreGraphEvidence({
+            supportCount: support,
+            graphConnectivity: connectivity,
+            provenanceCount: uniqueProvenance.length,
+            evidenceCount: rels.length,
+            relationshipConfidence: Math.min(1, averageRelationshipConfidence),
+          }),
           nodeIds: [...anchors.map((anchor) => String(anchor.properties.id)), String(neighbor.properties.id)],
           edgeIds: rels.map((rel) => String(rel.properties.edgeKey ?? rel.elementId)),
           metadata: {
             support,
             totalScore,
+            operation,
+            evidenceCount: rels.length,
+            provenanceCount: uniqueProvenance.length,
+            relationshipConfidence: Number(averageRelationshipConfidence.toFixed(4)),
             neighborType: String(neighbor.properties.typeName ?? neighbor.properties.typeCode ?? 'Entity'),
             supportNodeIds: anchors.map((anchor) => String(anchor.properties.id)),
-            provenance: Array.from(new Set(provenance)).slice(0, 8),
+            provenance: uniqueProvenance.slice(0, 8),
           },
         });
       }

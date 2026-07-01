@@ -87,7 +87,7 @@ export class GraphRetrieverService {
     }
 
     return {
-      evidence,
+      evidence: [...evidence].sort((a, b) => b.score - a.score || a.title.localeCompare(b.title)),
       graphDelta,
       graphActions,
       citations: [],
@@ -359,6 +359,41 @@ export class GraphRetrieverService {
         );
       case 'compare-nodes':
         return this.graphAnalysisService.compareNodes((step.params.nodeIds as string[] | undefined) ?? []);
+      case 'shared-entity-analysis':
+        return this.graphAnalysisService.sharedEntityAnalysis(
+          (step.params.nodeIds as string[] | undefined) ?? [],
+          (step.params.targetTypes as string[] | undefined) ?? [],
+          Number(step.params.minSupport ?? 2),
+          Number(step.params.limit ?? 20),
+          String(step.params.title ?? 'Shared entities'),
+        );
+      case 'set-intersection':
+        return this.graphAnalysisService.setAnalysis(
+          (step.params.nodeIds as string[] | undefined) ?? [],
+          (step.params.targetTypes as string[] | undefined) ?? [],
+          'intersection',
+          Number(step.params.minSupport ?? 2),
+          Number(step.params.limit ?? 20),
+          String(step.params.title ?? 'Set intersection'),
+        );
+      case 'set-union':
+        return this.graphAnalysisService.setAnalysis(
+          (step.params.nodeIds as string[] | undefined) ?? [],
+          (step.params.targetTypes as string[] | undefined) ?? [],
+          'union',
+          Number(step.params.minSupport ?? 1),
+          Number(step.params.limit ?? 20),
+          String(step.params.title ?? 'Set union'),
+        );
+      case 'set-difference':
+        return this.graphAnalysisService.setAnalysis(
+          (step.params.nodeIds as string[] | undefined) ?? [],
+          (step.params.targetTypes as string[] | undefined) ?? [],
+          'difference',
+          Number(step.params.minSupport ?? 1),
+          Number(step.params.limit ?? 20),
+          String(step.params.title ?? 'Set difference'),
+        );
       case 'find-shared-pathways':
         return this.graphAnalysisService.findSharedPathways(
           (step.params.nodeIds as string[] | undefined) ?? [],

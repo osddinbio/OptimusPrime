@@ -1,0 +1,188 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { RetrievalPlanningAgentService } from './retrieval-planning-agent.service';
+import type {
+  ConversationGraphState,
+  ExtractedQuery,
+  GraphContextResult,
+  QueryIntentClassification,
+  QueryRoute,
+  ResolvedEntity,
+} from './graph-agent.types';
+
+const service = new RetrievalPlanningAgentService();
+
+function baseRoute(category: QueryRoute['category']): QueryRoute {
+  return {
+    category,
+    intent: 'unknown',
+    requiresEntityExtraction: false,
+    requiresEntityResolution: false,
+    requiresGraphContext: category !== 'ENTITY_QUERY',
+    preferredExecutor: category === 'ENTITY_QUERY' ? 'retrieval' : 'graph_analysis',
+    reasons: [],
+    signals: {
+      hasGraphReference: category !== 'ENTITY_QUERY',
+      hasExplicitEntitySignal: category === 'ENTITY_QUERY',
+      hasCypherSignal: false,
+      hasSelectionContext: category !== 'ENTITY_QUERY',
+      hasDiscoveryTrigger: false,
+    },
+  };
+}
+
+const baseGraphContext: GraphContextResult = {
+  activeAnchors: [],
+  selectedNodes: [],
+  selectedEdges: [],
+  visibleNodes: [],
+  visibleNodeIds: [],
+  visibleEdgeIds: [],
+  graphScope: {
+    mode: 'none',
+    selectedNodeCount: 0,
+    selectedEdgeCount: 0,
+    visibleNodeCount: 0,
+    visibleEdgeCount: 0,
+  },
+  graphReferences: {
+    referencesSelection: false,
+    referencesNodes: false,
+    referencesEdges: false,
+    referencesVisibleGraph: false,
+    referencesSessionGraph: false,
+  },
+  selectedNodeTypes: [],
+  selectedEdgeTypes: [],
+};
+
+const baseExtractedQuery: ExtractedQuery = {
+  query: '',
+  mentions: [],
+  concepts: [],
+  selectionReferences: [],
+  operatorSignals: [],
+  constraints: [],
+  requestedOutputs: [],
+  semanticOperations: [],
+};
+
+const baseState: ConversationGraphState = {
+  sessionId: 's1',
+  activeEntities: [],
+  resolvedNodeIds: [],
+  frontierNodeIds: [],
+  retrievedNodeIds: [],
+  evidenceCache: [],
+  priorQueries: [],
+  lastPlan: [],
+  selectedNodeIds: [],
+  selectedEdgeIds: [],
+  visibleNodeIds: [],
+  visibleEdgeIds: [],
+  updatedAt: new Date(0).toISOString(),
+};
+
+test('planner uses sharedEntityAnalysis for graph commonality questions', () => {
+  const resolvedEntities: ResolvedEntity[] = [
+    {
+      id: 'als',
+      query: 'ALS',
+      displayName: 'ALS',
+      typeCode: 'Disease',
+      typeName: 'Disease',
+      confidence: 0.95,
+      matchedOn: ['displayName:exact'],
+      source: 'selected',
+    },
+    {
+      id: 'ftd',
+      query: 'FTD',
+      displayName: 'FTD',
+      typeCode: 'Disease',
+      typeName: 'Disease',
+      confidence: 0.95,
+      matchedOn: ['displayName:exact'],
+      source: 'selected',
+    },
+  ];
+  const graphContext: GraphContextResult = {
+    ...baseGraphContext,
+    activeAnchors: resolvedEntities.map((entity) => ({
+      id: entity.id,
+      label: entity.displayName,
+      nodeType: entity.typeName,
+    })),
+    selectedNodes: resolvedEntities.map((entity) => ({
+      id: entity.id,
+      label: entity.displayName,
+      nodeType: entity.typeName,
+    })),
+    graphScope: {
+      mode: 'selection',
+      selectedNodeCount: 2,
+      selectedEdgeCount: 0,
+      visibleNodeCount: 2,
+      visibleEdgeCount: 0,
+    },
+  };
+  const intent: QueryIntentClassification = {
+    primary: 'graph-commonality',
+    operation: 'graph-commonality',
+    requestedEntityTypes: ['Pathway'],
+    allowContextFallback: false,
+  };
+  const plan = service.plan({
+    query: 'Share all the ALS and FTD related pathways in this graph',
+    queryRoute: baseRoute('GRAPH_QUERY'),
+    graphContext,
+    intent,
+    extractedQuery: {
+      ...baseExtractedQuery,
+      operatorSignals: ['shared'],
+      selectionReferences: ['this graph'],
+    },
+    resolvedEntities,
+    state: {
+      ...baseState,
+      activeEntities: resolvedEntities,
+      selectedNodeIds: resolvedEntities.map((entity) => entity.id),
+    },
+  });
+
+  assert.equal(plan[0]?.operation, 'shared-entity-analysis');
+  assert.equal(plan[0]?.tool, 'sharedEntityAnalysis');
+});
+
+test('planner uses meta-path-analysis for single-anchor pathway search', () => {
+  const resolvedEntities: ResolvedEntity[] = [
+    {
+      id: 'als',
+      query: 'ALS',
+      displayName: 'ALS',
+      typeCode: 'Disease',
+      typeName: 'Disease',
+      confidence: 0.95,
+      matchedOn: ['displayName:exact'],
+      source: 'query',
+    },
+  ];
+  const intent: QueryIntentClassification = {
+    primary: 'pathway-search',
+    operation: 'pathway-search',
+    requestedEntityTypes: ['Pathway'],
+    allowContextFallback: true,
+  };
+  const plan = service.plan({
+    query: 'Which pathways are related to ALS?',
+    queryRoute: baseRoute('ENTITY_QUERY'),
+    graphContext: baseGraphContext,
+    intent,
+    extractedQuery: baseExtractedQuery,
+    resolvedEntities,
+    state: baseState,
+  });
+
+  assert.equal(plan[1]?.operation, 'meta-path-analysis');
+  assert.equal(plan[1]?.tool, 'traverseTypedPaths');
+});

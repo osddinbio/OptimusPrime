@@ -11,6 +11,7 @@ import type {
   RetrievalPlanStep,
 } from './graph-agent.types';
 import { compactRecord, createStepId } from './graph-agent.utils';
+import { buildMetaPathSequences } from './graph-reasoning.utils';
 
 @Injectable()
 export class RetrievalPlanningAgentService {
@@ -380,16 +381,17 @@ export class RetrievalPlanningAgentService {
           this.createStep({
             prefix: 'drug-discovery-related',
             intent: 'drug-discovery',
-            operation: 'get-related-drugs',
-            executor: 'retrieval-operations',
-            tool: 'getRelatedEntities',
+            operation: aggregateMode === 'shared' ? 'shared-entity-analysis' : 'set-union',
+            executor: 'graph-analysis',
+            tool: aggregateMode === 'shared' ? 'sharedEntityAnalysis' : 'setAnalysis',
             description: `Find drug candidates connected to ${seedEntities.map((entity) => entity.displayName).join(', ')}.`,
             params: {
               nodeIds: seedEntities.map((entity) => entity.id).slice(0, 8),
-              aggregateMode,
+              targetTypes: ['Drug'],
               minSupport: this.pickMinimumSupport(seedEntities.length, aggregateMode),
-              relationshipTypes: this.pickRelationshipTypes(query, intent, extractedQuery),
               limit: 20,
+              title: aggregateMode === 'shared' ? 'Shared drug candidates' : 'Ranked drug candidates',
+              operationFamily: aggregateMode === 'shared' ? 'Shared Entity Analysis' : 'Set Analysis',
             },
           }),
         ];
@@ -566,20 +568,21 @@ export class RetrievalPlanningAgentService {
       intent.operation === 'graph-commonality' &&
       graphAnalysisNodeIds.length >= 2
     ) {
-      const operation = this.pickCommonalityOperation(query, seedEntities, intent);
       return [
         this.createStep({
-          prefix: 'graph-commonality',
+          prefix: 'shared-entity-analysis',
           intent: 'graph-commonality',
-          operation,
+          operation: 'shared-entity-analysis',
           executor: 'graph-analysis',
-          tool: this.mapGraphAnalysisTool(operation),
+          tool: 'sharedEntityAnalysis',
           description: `Find shared graph structure across ${graphAnalysisNodeIds.length} selected or graph-referenced anchors.`,
           params: {
             nodeIds: graphAnalysisNodeIds.slice(0, 8),
-            targetTypes: intent.requestedEntityTypes,
+            targetTypes: this.pickSharedEntityTargetTypes(query, seedEntities, intent),
             minSupport: this.pickMinimumSupport(graphAnalysisNodeIds.length, 'shared'),
             limit: 20,
+            title: this.pickSharedEntityTitle(query, seedEntities, intent),
+            operationFamily: 'Shared Entity Analysis',
           },
         }),
       ];
@@ -762,29 +765,33 @@ export class RetrievalPlanningAgentService {
           ? this.createStep({
               prefix: 'shared-pathways',
               intent: 'pathway-search',
-              operation: 'find-shared-pathways',
+              operation: 'shared-entity-analysis',
               executor: 'graph-analysis',
-              tool: 'findSharedPathways',
+              tool: 'sharedEntityAnalysis',
               description: `Find shared pathways connected to ${seedEntities.map((entity) => entity.displayName).join(', ')}.`,
               params: {
                 nodeIds: seedEntities.map((entity) => entity.id).slice(0, 8),
+                targetTypes: ['Pathway'],
                 minSupport: this.pickMinimumSupport(seedEntities.length, aggregateMode),
                 limit: 20,
+                title: 'Shared pathways',
+                operationFamily: 'Shared Entity Analysis',
               },
             })
           : this.createStep({
               prefix: 'pathway-set',
               intent: 'pathway-search',
-              operation: 'get-related-pathways',
-              executor: 'retrieval-operations',
-              tool: 'getRelatedEntities',
+              operation: 'set-union',
+              executor: 'graph-analysis',
+              tool: 'setAnalysis',
               description: `Find pathways connected to ${seedEntities.map((entity) => entity.displayName).join(', ')} and rank them by support.`,
               params: {
                 nodeIds: seedEntities.map((entity) => entity.id).slice(0, 8),
-                aggregateMode,
-                minSupport: this.pickMinimumSupport(seedEntities.length, aggregateMode),
-                relationshipTypes: this.pickRelationshipTypes(query, intent, extractedQuery),
+                targetTypes: ['Pathway'],
+                minSupport: 1,
                 limit: 20,
+                title: 'Ranked pathways',
+                operationFamily: 'Set Analysis',
               },
             }),
       ];
@@ -888,6 +895,11 @@ export class RetrievalPlanningAgentService {
     }
 
     if (intent.operation === 'pathway-search' && primary) {
+      const typeSequences = buildMetaPathSequences({
+        query,
+        requestedEntityTypes: intent.requestedEntityTypes.length > 0 ? intent.requestedEntityTypes : ['Pathway'],
+        seedTypes: [primary.typeName],
+      });
       return [
         this.createStep({
           prefix: 'entity-details',
@@ -903,14 +915,15 @@ export class RetrievalPlanningAgentService {
         this.createStep({
           prefix: 'pathway-traversal',
           intent: 'pathway-search',
-          operation: 'get-related-pathways',
+          operation: 'meta-path-analysis',
           executor: 'retrieval-operations',
-          tool: 'getRelatedEntities',
-          description: `Traverse from ${primary.displayName} to relevant pathways.`,
+          tool: 'traverseTypedPaths',
+          description: `Traverse reusable biomedical metapaths from ${primary.displayName} to relevant pathways.`,
           params: {
             startId: primary.id,
-            typeSequences: [['Gene', 'Pathway'], ['Protein', 'Pathway'], ['Pathway']],
+            typeSequences,
             limit: 12,
+            operationFamily: 'Path Analysis',
           },
         }),
       ];
@@ -1000,6 +1013,49 @@ export class RetrievalPlanningAgentService {
       description: params.description,
       params: params.params,
     };
+  }
+
+  private pickSharedEntityTargetTypes(
+    query: string,
+    seedEntities: ResolvedEntity[],
+    intent: QueryIntentClassification,
+  ) {
+    const normalized = query.toLowerCase();
+    if (intent.requestedEntityTypes.length > 0) {
+      return intent.requestedEntityTypes;
+    }
+
+    const selectedTypes = new Set(seedEntities.map((entity) => entity.typeName.toLowerCase()));
+    if (normalized.includes('pathway') || [...selectedTypes].every((type) => /(gene|protein)/.test(type))) {
+      return ['Pathway'];
+    }
+    if (normalized.includes('disease')) {
+      return ['Disease'];
+    }
+    if (normalized.includes('gene') || [...selectedTypes].every((type) => /(disease|phenotype|syndrome|disorder)/.test(type))) {
+      return ['Gene', 'Protein'];
+    }
+
+    return [];
+  }
+
+  private pickSharedEntityTitle(
+    query: string,
+    seedEntities: ResolvedEntity[],
+    intent: QueryIntentClassification,
+  ) {
+    const targetTypes = this.pickSharedEntityTargetTypes(query, seedEntities, intent);
+    if (targetTypes.includes('Pathway')) {
+      return 'Shared pathways';
+    }
+    if (targetTypes.includes('Disease')) {
+      return 'Shared diseases';
+    }
+    if (targetTypes.includes('Gene') || targetTypes.includes('Protein')) {
+      return 'Shared genes and proteins';
+    }
+
+    return 'Shared entities';
   }
 
   private mapGraphAnalysisTool(operation: RetrievalOperation): RetrievalPlanStep['tool'] {
