@@ -44,7 +44,7 @@ export function NodeSearch() {
 
     const computedStyle = window.getComputedStyle(textarea);
 
-    // Create reusable span once
+
     if (!measureSpanRef.current) {
       const span = document.createElement('span');
       span.style.visibility = 'hidden';
@@ -90,7 +90,7 @@ export function NodeSearch() {
     if (!sigmaInstance) return;
     const graph = sigmaInstance.getGraph();
 
-    // biome-ignore lint/suspicious/noExplicitAny: No need
+    
     const content = graph.reduceNodes<any>((acc, node, attr) => {
       if (attr.highlighted) {
         acc.push({

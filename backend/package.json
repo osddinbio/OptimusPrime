@@ -46,6 +46,7 @@
     "compression": "^1.8.1",
     "cookie-parser": "^1.4.7",
     "dataloader": "^2.2.3",
+    "express": "^5.2.1",
     "graphology": "0.26.0",
     "graphology-communities-louvain": "2.0.2",
     "graphology-operators": "1.6.1",
