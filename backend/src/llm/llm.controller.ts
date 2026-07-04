@@ -43,13 +43,10 @@ type KGChatRequest = PromptDto & {
 export class LlmController {
   constructor(
     private readonly llmService: LlmService,
-
     private readonly kgLlmService: LangGraphLlmService,
   ) { }
 
-  private toTraceRequest(
-    promptDto: PromptDto,
-  ) {
+  private toTraceRequest(promptDto: PromptDto) {
     return promptDto as TraceRequest;
   }
 
@@ -70,58 +67,41 @@ export class LlmController {
         try {
           updateActiveTrace({
             name: 'llm-chat-request',
-
             userId: request.userId,
-
             sessionId: request.sessionId,
-
             metadata: {
-              model:
-                request.model ||
-                DEFAULT_MODEL,
-
-              messageCount:
-                request.messages
-                  ?.length || 0,
+              model: request.model || DEFAULT_MODEL,
+              messageCount: request.messages?.length || 0,
             },
           });
 
-          const result =
-            this.llmService.generateResponseStream(
-              promptDto,
-            );
+          const result = this.llmService.generateResponseStream(promptDto);
 
-          return result.pipeUIMessageStreamToResponse(
-            res,
-          );
+          return result.pipeUIMessageStreamToResponse(res);
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message  : 'Failed to generate response stream';
-
-          throw new HttpException( errorMessage, HttpStatus.INTERNAL_SERVER_ERROR,);
+          const errorMessage = error instanceof Error ? error.message : 'Failed to generate response stream';
+          throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
         }
       },
-
       {
         name: 'handle-llm-chat',
-
         captureInput: true,
-
         captureOutput: false,
-
         endOnExit: false,
       },
     )();
   }
+
+  // =========================================================
+  // KG PLANNER
+  // =========================================================
 
   @Post('kg-plan')
   @UseGuards(ThrottlerBehindProxyGuard)
   async generateKGPlan(
     @Body() promptDto: PromptDto,
   ) {
-
-
-    const request =
-      this.toTraceRequest(promptDto);
+    const request = this.toTraceRequest(promptDto);
     console.log("kg plan request", promptDto);
 
     return observe(
@@ -129,52 +109,29 @@ export class LlmController {
         try {
           updateActiveTrace({
             name: 'kg-plan-request',
-
             userId: request.userId,
-
-            sessionId:
-              request.sessionId,
-
+            sessionId: request.sessionId,
             metadata: {
-              model:
-                request.model ||
-                DEFAULT_MODEL,
-
-              messageCount:
-                request.messages
-                  ?.length || 0,
+              model: request.model || DEFAULT_MODEL,
+              messageCount: request.messages?.length || 0,
             },
           });
 
-          const plan =
-            await this.kgLlmService.generateKGPlan(
-              promptDto,
-            );
+          const plan = await this.kgLlmService.generateKGPlan(promptDto);
 
           return {
             success: true,
             plan,
           };
         } catch (error) {
-          const errorMessage =
-            error instanceof Error
-              ? error.message
-              : 'Failed to generate KG plan';
-
-          throw new HttpException(
-            errorMessage,
-            HttpStatus.INTERNAL_SERVER_ERROR,
-          );
+          const errorMessage = error instanceof Error ? error.message : 'Failed to generate KG plan';
+          throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
         }
       },
-
       {
         name: 'handle-kg-plan',
-
         captureInput: true,
-
         captureOutput: true,
-
         endOnExit: true,
       },
     )();
@@ -191,72 +148,88 @@ export class LlmController {
     @Res() res: Response,
   ) {
     console.log("kg chat request", promptDto);
-    const request =
-      this.toTraceRequest(promptDto);
+    const request = this.toTraceRequest(promptDto);
 
     return observe(
       async () => {
         try {
           updateActiveTrace({
             name: 'kg-chat-request',
-
             userId: request.userId,
-
-            sessionId:
-              request.sessionId,
-
+            sessionId: request.sessionId,
             metadata: {
-              model:
-                request.model ||
-                DEFAULT_MODEL,
-
-              messageCount:
-                request.messages
-                  ?.length || 0,
-
-              hasPlan:
-                !!promptDto.plan,
+              model: request.model || DEFAULT_MODEL,
+              messageCount: request.messages?.length || 0,
+              hasPlan: !!promptDto.plan,
             },
           });
 
-          const plan =
-            promptDto.plan ??
-            `
+          const plan = promptDto.plan ?? `
 1. Inspect graph state
 2. Run graph tools
 3. Validate findings
 4. Synthesize response
 `;
 
-          const result =
-            await this.kgLlmService.generateKGChatStreamWithPlan(
-              promptDto,
-              plan,
-            );
-
-          return result.pipeUIMessageStreamToResponse(
-            res,
+          const result = await this.kgLlmService.generateKGChatStreamWithPlan(
+            promptDto,
+            plan,
           );
+
+          return result.pipeUIMessageStreamToResponse(res);
         } catch (error) {
-          const errorMessage =
-            error instanceof Error
-              ? error.message
-              : 'Failed to generate KG chat stream';
-
-          throw new HttpException(
-            errorMessage,
-            HttpStatus.INTERNAL_SERVER_ERROR,
-          );
+          const errorMessage = error instanceof Error ? error.message : 'Failed to generate KG chat stream';
+          throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
         }
       },
-
       {
         name: 'handle-kg-chat',
-
         captureInput: true,
-
         captureOutput: false,
+        endOnExit: false,
+      },
+    )();
+  }
 
+  // =========================================================
+  // KG FAST STREAM API (NO-TOOL, NO-PLAN MODE)
+  // =========================================================
+
+  @Post('kg-fast')
+  @UseGuards(ThrottlerBehindProxyGuard)
+  async streamKGFast(
+    @Body() promptDto: PromptDto,
+    @Res() res: Response,
+  ) {
+    console.log("kg fast request", promptDto);
+    const request = this.toTraceRequest(promptDto);
+
+    return observe(
+      async () => {
+        try {
+          updateActiveTrace({
+            name: 'kg-fast-request',
+            userId: request.userId,
+            sessionId: request.sessionId,
+            metadata: {
+              model: request.model || DEFAULT_MODEL,
+              messageCount: request.messages?.length || 0,
+              mode: 'fast-execution',
+            },
+          });
+
+          const result = this.kgLlmService.generateKGFastResponseStream(promptDto);
+
+          return result.pipeUIMessageStreamToResponse(res);
+        } catch (error) {
+          const errorMessage = error instanceof Error ? error.message : 'Failed to generate KG fast stream';
+          throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+      },
+      {
+        name: 'handle-kg-fast',
+        captureInput: true,
+        captureOutput: false,
         endOnExit: false,
       },
     )();

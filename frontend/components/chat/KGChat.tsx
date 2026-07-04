@@ -2,7 +2,7 @@
 
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai';
-import { BookmarkIcon, CheckIcon, RefreshCcwIcon } from 'lucide-react';
+import { BookmarkIcon, CheckIcon, RefreshCcwIcon, ZapIcon } from 'lucide-react';
 import React from 'react';
 import { toast } from 'sonner';
 import { LLM_MODELS } from '@/lib/data';
@@ -72,18 +72,15 @@ export interface KGChatProps {
 }
 
 export interface KGChatRenderProps {
-  // State
   model: string;
+  isFastMode: boolean;
+  setIsFastMode: (enabled: boolean) => void;
   plan: string | null;
   planStatus: 'idle' | 'loading' | 'ready' | 'error';
   planError: string | null;
-
-  // Chat data
   messages: ReturnType<typeof useChat>['messages'];
   status: ReturnType<typeof useChat>['status'];
   checkpoints: CheckpointType[];
-
-  // Handlers
   handleSubmit: (message: PromptInputMessage) => Promise<void>;
   handleDeleteMessages: () => void;
   handleSubmitAction: () => void;
@@ -91,14 +88,13 @@ export interface KGChatRenderProps {
   regenerate: () => void;
   createCheckpoint: (messageIndex: number) => void;
   restoreToCheckpoint: (messageIndex: number) => void;
-
-  // Components
   renderMessages: (alert?: { component: React.ReactNode; show: boolean }) => React.ReactNode;
   renderPromptInput: () => React.ReactNode;
 }
 
 export function KGChat({ onChatOpen, children }: KGChatProps) {
   const [model, setModel] = React.useState<(typeof LLM_MODELS)[number]['id']>(LLM_MODELS[0].id);
+  const [isFastMode, setIsFastMode] = React.useState<boolean>(false);
   const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
   const [plan, setPlan] = React.useState<string | null>(null);
@@ -107,14 +103,114 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   const planRequestId = React.useRef(0);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
 
-  // Generate unique IDs for Langfuse session tracking
   const sessionId = React.useMemo(() => generateSessionId(), []);
+
+  // -----------------------------------------------------------
+  // NEW: Read dynamic database string from the browser URL params
+  // -----------------------------------------------------------
+  const database = React.useMemo(() => {
+    if (typeof window === 'undefined') return 'neo4j';
+    const params = new URLSearchParams(window.location.search);
+    return params.get('database') || 'neo4j';
+  }, []);
+
+  // 1. Maintain an active, mutable reference to escape useChat's stale initialization closure
+  const isFastModeRef = React.useRef(isFastMode);
+  React.useEffect(() => {
+    isFastModeRef.current = isFastMode;
+  }, [isFastMode]);
+
+  // 2. Dynamic proxy transport routing layer intercepts hook calls on the fly
+  const dynamicTransport = React.useMemo(() => {
+    return new Proxy({}, {
+      get(target, prop) {
+        const currentApi = `${envURL(process.env.NEXT_PUBLIC_LLM_BACKEND_URL)}/${
+          isFastModeRef.current ? 'kg-fast' : 'kg-chat'
+        }`;
+        const instance = new DefaultChatTransport({ api: currentApi });
+        const value = Reflect.get(instance, prop);
+        return typeof value === 'function' ? value.bind(instance) : value;
+      }
+    }) as any;
+  }, []);
+
+  // 3. Sanitizes structural Markdown and double pipelines layout artifacts directly out of parsing paths
+  const parseAnnotatedText = (text: string) => {
+    const regex = /\[node:(.*?):(.*?)\]/g;
+    const parts: Array<{ type: 'text'; value: string } | { type: 'node'; id: string; label: string }> = [];
+
+    let lastIndex = 0;
+    let match;
+
+    const sanitizeText = (val: string) => {
+      return val
+        .replace(/\*\*/g, '')                  // Strip raw asterisks leakage
+        .replace(/\s*\|\s*\|\s*/g, '\n\n• ')   // Turn double pipes into stylized bullet segments
+        .replace(/\s*\|\s*/g, ' — ');           // Turn single pipes into inline layout breaks
+    };
+
+    while ((match = regex.exec(text))) {
+      if (match.index > lastIndex) {
+        parts.push({
+          type: 'text',
+          value: sanitizeText(text.slice(lastIndex, match.index)),
+        });
+      }
+
+      parts.push({
+        type: 'node',
+        id: match[1],
+        label: match[2],
+      });
+
+      lastIndex = regex.lastIndex;
+    }
+
+    if (lastIndex < text.length) {
+      parts.push({
+        type: 'text',
+        value: sanitizeText(text.slice(lastIndex)),
+      });
+    }
+
+    return parts;
+  };
+
+  // Fixed node canvas alignment using live rendering display data from your tool logic
+  const focusNode = React.useCallback((nodeId: string) => {
+    const sigma = useKGStore.getState().sigmaInstance;
+    if (!sigma) return;
+
+    const graph = sigma.getGraph();
+    if (!graph.hasNode(nodeId)) {
+      toast.error('Node not found');
+      return;
+    }
+
+    graph.updateNodeAttributes(nodeId, (attrs) => {
+      attrs.highlighted = true;
+      attrs.zIndex = 100;
+      return attrs;
+    });
+
+    const pos = sigma.getNodeDisplayData(nodeId);
+
+    if (pos && typeof pos.x === 'number' && typeof pos.y === 'number') {
+      sigma.getCamera().animate(
+        { x: pos.x, y: pos.y, ratio: 0.5 },
+        { duration: 500 }
+      );
+    } else {
+      console.warn(`Node centering skipped: Display coordinates missing for node "${nodeId}".`, pos);
+      toast.error('Unable to center: Node display layout coordinates unavailable.');
+    }
+
+    sigma.refresh();
+  }, []);
 
   const { messages, setMessages, sendMessage, status, regenerate, stop, clearError, addToolOutput } =
     useChat<KGUIMessage>({
-      transport: new DefaultChatTransport({
-        api: `${envURL(process.env.NEXT_PUBLIC_LLM_BACKEND_URL)}/kg-chat`,
-      }),
+      transport: dynamicTransport,
       onError(error) {
         toast.error('Failed to fetch response from LLM', {
           cancel: { label: 'Close', onClick() {} },
@@ -123,14 +219,8 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
       },
       sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
       async onToolCall({ toolCall }) {
-        // Type narrowing: Skip dynamic tools (not supported in our registry)
-        if (toolCall.dynamic) {
-          return;
-        }
+        if (toolCall.dynamic || isFastModeRef.current) return;
 
-        // CRITICAL: Build indexes fresh on each tool call to capture latest state
-        // This ensures we always use the most up-to-date sigmaInstance, kgPropertyOptions, and radioOptions
-        // which may have been loaded/updated after the component mounted
         const currentSigmaInstance = useKGStore.getState().sigmaInstance;
         const currentKgPropertyOptions = useKGStore.getState().kgPropertyOptions;
         const currentRadioOptions = useStore.getState().radioOptions;
@@ -140,12 +230,9 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         }
 
         const graph = currentSigmaInstance.getGraph();
-
-        // Build fresh indexes with latest data
         const graphSearchIndex = buildNodeSearchIndex(graph);
         const propertySearchIndex = buildPropertySearchIndex(currentKgPropertyOptions || {}, currentRadioOptions);
 
-        // Build tool context with fresh indexes
         const toolContext: ToolContext = {
           store: useKGStore.getState(),
           legacy_store: useStore.getState(),
@@ -154,36 +241,29 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         };
 
         try {
-          // Get tool function from registry
           const toolFn = KG_TOOLS[toolCall.toolName as keyof typeof KG_TOOLS];
-
           if (!toolFn) {
             throw new Error(`Tool '${toolCall.toolName}' not found in registry`);
           }
 
           const result = await toolFn(toolCall.input as any, toolContext);
-
-          // Check if tool execution was successful
           if (!result.success) {
             throw new Error(result.error || 'Tool execution failed');
           }
 
-          // Add successful output to chat (only the data, not the wrapper)
           addToolOutput({
             tool: toolCall.toolName,
             toolCallId: toolCall.toolCallId,
             output: result.data as any,
           });
 
-          // Apply visual updates if tool returned them
           if (result.visualUpdate) {
             const { visualUpdate } = result;
 
-            // Highlight nodes
             if (visualUpdate.highlightedNodes) {
               for (const nodeId of visualUpdate.highlightedNodes) {
                 if (graph.hasNode(nodeId)) {
-                  graph.updateNodeAttributes(nodeId, attrs => {
+                  graph.updateNodeAttributes(nodeId, (attrs) => {
                     attrs.highlighted = true;
                     attrs.zIndex = 100;
                     return attrs;
@@ -192,11 +272,10 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
               }
             }
 
-            // Highlight edges
             if (visualUpdate.highlightedEdges) {
               for (const edgeId of visualUpdate.highlightedEdges) {
                 if (graph.hasEdge(edgeId)) {
-                  graph.updateEdgeAttributes(edgeId, attrs => {
+                  graph.updateEdgeAttributes(edgeId, (attrs) => {
                     attrs.highlighted = true;
                     attrs.zIndex = 100;
                     return attrs;
@@ -205,7 +284,6 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
               }
             }
 
-            // Animate camera to target
             if (visualUpdate.cameraTarget) {
               const camera = currentSigmaInstance.getCamera();
               camera.animate(
@@ -214,22 +292,19 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                   y: visualUpdate.cameraTarget.y,
                   ratio: visualUpdate.cameraTarget.ratio || 0.5,
                 },
-                { duration: 500 },
+                { duration: 500 }
               );
             }
 
-            // Refresh sigma to apply visual changes
             currentSigmaInstance.refresh();
           }
         } catch (error) {
-          // Handle errors gracefully - show error toast
           const errorText = error instanceof Error ? error.message : String(error);
           toast.error('Tool execution failed', {
             description: errorText,
             cancel: { label: 'Close', onClick() {} },
           });
 
-          // Also add error output to chat for context
           addToolOutput({
             tool: toolCall.toolName,
             toolCallId: toolCall.toolCallId,
@@ -240,7 +315,6 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
       },
     });
 
-  // Checkpoint management functions
   const createCheckpoint = React.useCallback((messageIndex: number) => {
     const checkpoint: CheckpointType = {
       id: `checkpoint-${Date.now()}-${messageIndex}`,
@@ -248,26 +322,26 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
       timestamp: new Date(),
       messageCount: messageIndex + 1,
     };
-    setCheckpoints(prev => [...prev, checkpoint]);
+    setCheckpoints((prev) => [...prev, checkpoint]);
   }, []);
 
   const restoreToCheckpoint = React.useCallback(
     (messageIndex: number) => {
-      // Restore messages to checkpoint state
       setMessages(messages.slice(0, messageIndex + 1));
-      // Remove checkpoints after this point
-      setCheckpoints(prev => prev.filter(cp => cp.messageIndex <= messageIndex));
+      setCheckpoints((prev) => prev.filter((cp) => cp.messageIndex <= messageIndex));
       toast.success('Checkpoint restored', {
         description: `Conversation restored to ${messageIndex + 1} messages`,
       });
     },
-    [messages, setMessages],
+    [messages, setMessages]
   );
 
+  // -----------------------------------------------------------
+  // UPDATED: Injected database string into PromptDto request payload
+  // -----------------------------------------------------------
   const fetchPlan = React.useCallback(
     async (messageText: string | undefined, selectedNodeContext: { id: string; label: string }[], userId: string) => {
       const trimmedText = messageText?.trim();
-
       if (!trimmedText) {
         setPlan(null);
         setPlanStatus('idle');
@@ -288,6 +362,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           body: JSON.stringify({
             text: trimmedText,
             model,
+            database, // <-- Added parameter mapping for the planning pipeline
             sessionId,
             userId,
             selectedNodeContext,
@@ -301,9 +376,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         const data = (await response.json()) as { plan?: string };
         const nextPlan = typeof data.plan === 'string' ? data.plan : null;
 
-        if (requestId !== planRequestId.current) {
-          return null;
-        }
+        if (requestId !== planRequestId.current) return null;
 
         if (!nextPlan) {
           setPlan(null);
@@ -316,9 +389,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         setPlanStatus('ready');
         return nextPlan;
       } catch (error) {
-        if (requestId !== planRequestId.current) {
-          return null;
-        }
+        if (requestId !== planRequestId.current) return null;
 
         const errorText = error instanceof Error ? error.message : 'Failed to generate plan.';
         setPlan(null);
@@ -327,28 +398,32 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         return null;
       }
     },
-    [model, sessionId],
+    [model, sessionId, database] // <-- Added database inside callback hooks tracking layout
   );
 
+  // -----------------------------------------------------------
+  // UPDATED: Injected database string into useChat body variables
+  // -----------------------------------------------------------
   const handleSubmit = async (message: PromptInputMessage) => {
     const hasText = Boolean(message.text);
     const hasAttachments = Boolean(message.files?.length);
 
-    if (!(hasText || hasAttachments)) {
-      return;
-    }
+    if (!(hasText || hasAttachments)) return;
 
     onChatOpen?.(true);
 
-    // Get currently selected nodes from KG store
     const selectedNodes = useKGStore.getState().selectedNodes || [];
     const graph = useKGStore.getState().sigmaInstance?.getGraph();
-    const selectedNodeContext = selectedNodes.map(nodeId => {
+    const selectedNodeContext = selectedNodes.map((nodeId) => {
       const label = graph?.getNodeAttribute(nodeId, 'label') || nodeId;
       return { id: nodeId, label };
     });
+    
     const userId = getUserId();
-    const planText = await fetchPlan(message.text, selectedNodeContext, userId);
+    
+    const planText = isFastMode 
+      ? null 
+      : await fetchPlan(message.text, selectedNodeContext, userId);
 
     sendMessage(
       { text: message.text, files: message.files },
@@ -358,9 +433,10 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           sessionId,
           userId,
           selectedNodeContext,
+          database, // <-- Added parameter mapping for standard/fast execution stream channels
           ...(planText ? { plan: planText } : {}),
         },
-      },
+      }
     );
   };
 
@@ -383,17 +459,16 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     <Conversation className='h-full'>
       <ConversationContent>
         {messages.map((message, messageIndex) => {
-          const checkpoint = checkpoints.find(cp => cp.messageIndex === messageIndex);
-          const hasAttachments = message.parts.some(part => part.type === 'file');
+          const checkpoint = checkpoints.find((cp) => cp.messageIndex === messageIndex);
+          const hasAttachments = message.parts.some((part) => part.type === 'file');
 
           return (
             <React.Fragment key={message.id}>
               <div className='fade-in slide-in-from-bottom-10 animate-in duration-300'>
-                {/* Render attachments if present */}
                 {hasAttachments && (
                   <MessageAttachments className='mb-2'>
                     {message.parts
-                      .filter(part => part.type === 'file')
+                      .filter((part) => part.type === 'file')
                       .map((part, i) => (
                         <MessageAttachment key={`${message.id}-attachment-${i}`} data={part} />
                       ))}
@@ -401,36 +476,65 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                 )}
 
                 {(() => {
-                  const textParts = message.parts.filter(part => part.type === 'text');
-                  const reasoningParts = message.parts.filter(part => part.type === 'reasoning');
+                  const textParts = message.parts.filter((part) => part.type === 'text');
+                  const reasoningParts = message.parts.filter((part) => part.type === 'reasoning');
                   const toolParts = message.parts.filter(
-                    part =>
+                    (part) =>
                       (part.type === 'dynamic-tool' || part.type.startsWith('tool-')) &&
                       'state' in part &&
-                      'input' in part,
+                      'input' in part
                   );
 
                   const isLatestAssistantMessage =
                     message.role === 'assistant' &&
-                    messageIndex === messages.findLastIndex(m => m.role === 'assistant');
+                    messageIndex === messages.findLastIndex((m) => m.role === 'assistant');
 
                   return (
                     <React.Fragment>
-                      {/* 1. Text Message */}
                       {textParts.length > 0 && (
                         <React.Fragment>
-                          <Message from={message.role}>
-                            <MessageContent className='!bg-transparent !text-gray-900 shadow-none'>
-                              <MessageResponse isAnimating={status === 'submitted' && message.role === 'assistant'}>
-                                {textParts.map(p => p.text).join('\n')}
-                              </MessageResponse>
-                            </MessageContent>
-                            <MessageAvatar
-                              className={cn('shadow', message.role === 'assistant' && 'p-1')}
-                              src={message.role === 'user' ? '/image/user.png' : '/image/logo.svg'}
-                              name={message.role === 'user' ? 'You' : 'AI'}
-                            />
-                          </Message>
+                          {(() => {
+                            const responseText = textParts.map((p) => p.text).join('\n');
+                            const parsed = parseAnnotatedText(responseText);
+
+                            return (
+                              <Message from={message.role}>
+                                <MessageContent className='!bg-transparent !text-gray-900 shadow-none'>
+                                  <div className='inline-block w-full text-base leading-relaxed whitespace-pre-wrap'>
+                                    {parsed.map((part, index) => {
+                                      if (part.type === 'text') {
+                                        return (
+                                          <MessageResponse
+                                            key={index}
+                                            isAnimating={status === 'submitted' && message.role === 'assistant'}
+                                          >
+                                            {part.value}
+                                          </MessageResponse>
+                                        );
+                                      }
+
+                                      return (
+                                        <button
+                                          key={index}
+                                          onClick={() => focusNode(part.id)}
+                                          className='mx-1 inline-flex cursor-pointer rounded-full bg-blue-100 px-2 py-0.5 text-sm font-medium text-blue-700 transition hover:bg-blue-200 align-middle'
+                                        >
+                                          {part.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </MessageContent>
+
+                                <MessageAvatar
+                                  className={cn('shadow', message.role === 'assistant' && 'p-1')}
+                                  src={message.role === 'user' ? '/image/user.png' : '/image/logo.svg'}
+                                  name={message.role === 'user' ? 'You' : 'AI'}
+                                />
+                              </Message>
+                            );
+                          })()}
+
                           {message.role === 'assistant' && (
                             <MessageActions className='-mt-2 pl-10'>
                               {messages.length - 1 === messageIndex && (
@@ -438,7 +542,9 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                                   <RefreshCcwIcon className='size-3' />
                                 </MessageAction>
                               )}
-                              <MessageCopyAction text={textParts.map(p => p.text).join('\n')} />
+
+                              <MessageCopyAction text={textParts.map((p) => p.text).join('\n')} />
+
                               {!checkpoint && (
                                 <MessageAction
                                   onClick={() => createCheckpoint(messageIndex)}
@@ -453,7 +559,6 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                         </React.Fragment>
                       )}
 
-                      {/* 2. Reasoning */}
                       {reasoningParts.map((part, i) => (
                         <Reasoning
                           key={`${message.id}-reasoning-${i}`}
@@ -461,26 +566,24 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                           isStreaming={status === 'streaming' && message.id === messages.at(-1)?.id}
                         >
                           <ReasoningTrigger />
-                          <ReasoningContent className='rounded-md border p-2 text-black'>{part.text}</ReasoningContent>
+                          <ReasoningContent className='rounded-md border p-2 text-black'>
+                            {part.text}
+                          </ReasoningContent>
                         </Reasoning>
                       ))}
 
-                      {/* 3. Activity Timeline */}
-                      {message.role === 'assistant' && <ActivityTimeline toolParts={toolParts} />}
+                      {!isFastMode && message.role === 'assistant' && <ActivityTimeline toolParts={toolParts} />}
 
-                      {/* 4. Execution Plan */}
-                      {message.role === 'assistant' && (
+                      {!isFastMode && message.role === 'assistant' && (
                         <ExecutionPlan plan={isLatestAssistantMessage ? plan : null} toolParts={toolParts} />
                       )}
 
-                      {/* 5. Tool Drawer */}
-                      {message.role === 'assistant' && <ToolDrawer toolParts={toolParts} />}
+                      {!isFastMode && message.role === 'assistant' && <ToolDrawer toolParts={toolParts} />}
                     </React.Fragment>
                   );
                 })()}
               </div>
 
-              {/* Render checkpoint if it exists at this message */}
               {checkpoint && (
                 <Checkpoint className='my-4'>
                   <CheckpointIcon />
@@ -499,13 +602,14 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   );
 
   const renderPromptInput = () => {
-    // Get the selected model data for display
-    const selectedModelData = LLM_MODELS.find(m => m.id === model);
+    const selectedModelData = LLM_MODELS.find((m) => m.id === model);
 
     return (
       <PromptInputProvider>
         <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
-          <PromptInputAttachments>{attachment => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
+          <PromptInputAttachments>
+            {(attachment) => <PromptInputAttachment data={attachment} />}
+          </PromptInputAttachments>
           <PromptInputBody>
             <PromptInputTextarea ref={textareaRef} disabled={status === 'error'} />
           </PromptInputBody>
@@ -518,6 +622,27 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                 </PromptInputActionMenuContent>
               </PromptInputActionMenu>
               <PromptInputSpeechButton textareaRef={textareaRef} />
+              
+              <PromptInputButton
+                type="button"
+                onClick={() => {
+                  const nextState = !isFastMode;
+                  setIsFastMode(nextState);
+                  toast.info(nextState ? 'Fast Mode Active' : 'Standard Workflow Engaged', {
+                    description: nextState 
+                      ? 'Bypassing tool execution pipelines for instantaneous response streaming.'
+                      : 'The AI will compute structured plans and run graph analytics tools.',
+                  });
+                }}
+                className={cn(
+                  'transition-colors duration-200',
+                  isFastMode && 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-700'
+                )}
+              >
+                <ZapIcon className={cn('size-3.5 mr-1', isFastMode && 'fill-amber-500 text-amber-500 animate-pulse')} />
+                <span>Fast Mode</span>
+              </PromptInputButton>
+
               <ModelSelector onOpenChange={setModelSelectorOpen} open={modelSelectorOpen}>
                 <ModelSelectorTrigger asChild>
                   <PromptInputButton>
@@ -529,9 +654,9 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                   <ModelSelectorInput placeholder='Search models...' />
                   <ModelSelectorList>
                     <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
-                    {['OpenAI', 'DeepSeek AI', 'Meta'].map(chef => (
+                    {['OpenAI', 'DeepSeek AI', 'Meta'].map((chef) => (
                       <ModelSelectorGroup heading={chef} key={chef}>
-                        {LLM_MODELS.filter(m => m.chef === chef).map(m => (
+                        {LLM_MODELS.filter((m) => m.chef === chef).map((m) => (
                           <ModelSelectorItem
                             key={m.id}
                             onSelect={() => {
@@ -543,7 +668,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                             <ModelSelectorLogo provider={m.chefSlug} />
                             <ModelSelectorName>{m.name}</ModelSelectorName>
                             <ModelSelectorLogoGroup>
-                              {m.providers.map(provider => (
+                              {m.providers.map((provider) => (
                                 <ModelSelectorLogo key={provider} provider={provider} />
                               ))}
                             </ModelSelectorLogoGroup>
@@ -572,6 +697,8 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
       <>
         {children({
           model,
+          isFastMode,
+          setIsFastMode,
           plan,
           planStatus,
           planError,

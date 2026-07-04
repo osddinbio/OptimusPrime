@@ -1,5 +1,21 @@
 name: tbep
+
 services:
+  graphbackend:
+    build:
+      context: backend/src/graphbackend
+      dockerfile: Dockerfile
+    image: ghcr.io/mizzoudbl/tbep-graphbackend
+    container_name: graphbackend
+    restart: always
+    ports:
+      - "8001:8000"
+    depends_on:
+      - neo4j
+    env_file:
+      - backend/.env
+
+
   neo4j:
     image: neo4j:5.26-enterprise
     container_name: neo4j
@@ -88,3 +104,24 @@ services:
 volumes:
   redis-cache:
   clickhouse-data:
+
+
+
+# # Get latest branches
+# git fetch origin
+
+# # Update dev
+# git checkout dev
+# git pull origin dev
+
+# # Create your own branch
+# git checkout -b kyan-working
+
+# # Merge optimus/merge into it
+# git merge origin/optimus/merge
+
+# # Resolve conflicts if any
+# git add .
+# git commit    # if Git asks for a merge commit
+
+# # Start coding
