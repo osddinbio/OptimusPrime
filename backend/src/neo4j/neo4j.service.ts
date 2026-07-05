@@ -9,8 +9,7 @@ import { ConfigService } from '@nestjs/config';
 @Injectable()
 export class Neo4jService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(Neo4jService.name);
-  private readPool: Session[] = [];
-  private writePool: Session[] = [];
+  private readonly sessionPools = new Map<string, Session[]>();
   private readonly MAX_POOL_SIZE: number;
   private readonly KEY_EXPIRY: number;
 
@@ -84,19 +83,31 @@ export class Neo4jService implements OnModuleInit, OnModuleDestroy {
       .exec();
   }
 
-  getSession(mode: SessionMode = 'READ'): Session {
-    const pool = mode === 'READ' ? this.readPool : this.writePool;
+  private getPool(mode: SessionMode, database = this.config.database ?? '') {
+    const key = `${mode}:${database}`;
+    const pool = this.sessionPools.get(key);
+    if (pool) {
+      return pool;
+    }
+
+    const created: Session[] = [];
+    this.sessionPools.set(key, created);
+    return created;
+  }
+
+  getSession(mode: SessionMode = 'READ', database = this.config.database): Session {
+    const pool = this.getPool(mode, database ?? '');
     if (pool.length > 0) {
       return pool.pop()!;
     }
     return this.driver.session({
-      database: this.config.database,
+      database,
       defaultAccessMode: mode,
     });
   }
 
-  async releaseSession(session: Session, mode: SessionMode = 'READ') {
-    const pool = mode === 'READ' ? this.readPool : this.writePool;
+  async releaseSession(session: Session, mode: SessionMode = 'READ', database = this.config.database) {
+    const pool = this.getPool(mode, database ?? '');
     if (pool.length < this.MAX_POOL_SIZE) {
       pool.push(session);
     } else {

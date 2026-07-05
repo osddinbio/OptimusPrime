@@ -5,6 +5,7 @@ import * as process from 'node:process';
 import compression from 'compression';
 import { ConfigService } from '@nestjs/config';
 import cookieParser from 'cookie-parser';
+import { json, urlencoded } from 'express';
 import { initializeLangfuseTracing } from './instrumentation';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import * as express from 'express'; // 1. Import express to access its json body-parser middleware
@@ -47,12 +48,10 @@ async function bootstrap() {
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
   
-  // 2. Increase limits to 50mb BEFORE loading other body/parser mutations
-  app.use(express.json({ limit: '50mb' }));
-  app.use(express.urlencoded({ limit: '50mb', extended: true }));
-
-  app.use(compression());
-  app.use(cookieParser());
+	  app.use(compression());
+	  app.use(json({ limit: '50mb' }));
+	  app.use(urlencoded({ extended: true, limit: '50mb' }));
+	  app.use(cookieParser());
   await app.listen(configService.get('PORT', 4000));
 }
 

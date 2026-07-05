@@ -15,6 +15,10 @@ export interface PathResult {
   exists: boolean;
 }
 
+function rankPaths(paths: PathResult[]) {
+  return [...paths].sort((a, b) => a.length - b.length || a.labels.join('|').localeCompare(b.labels.join('|')));
+}
+
 /**
  * Find all simple paths between two nodes using graphology-simple-path
  * Returns paths sorted by length (shortest first)
@@ -33,30 +37,27 @@ export function findAllPaths(
     throw new Error(`Target node "${target}" not found in graph`);
   }
 
-  // Find all simple paths up to maxDepth
   const pathsIterator = allSimplePaths(graph, source, target, { maxDepth });
-  const allPaths: string[][] = [];
+  const allPathsFound: string[][] = [];
 
   for (const path of pathsIterator) {
-    allPaths.push(path);
-    if (allPaths.length >= maxPaths) break;
+    allPathsFound.push(path);
+    if (allPathsFound.length >= maxPaths) {
+      break;
+    }
   }
 
-  // Convert to PathResult and sort by length
-  const results = allPaths.map(path => ({
-    path,
-    labels: path.map(node => (graph.hasNode(node) ? graph.getNodeAttribute(node, 'label') || node : node)),
-    length: path.length - 1, // Number of edges
-    nodeTypes: path.map(node =>
-      graph.hasNode(node) ? graph.getNodeAttribute(node, 'nodeType') || 'Unknown' : 'Unknown',
-    ),
-    exists: true,
-  }));
-
-  // Sort by length (shortest first)
-  results.sort((a, b) => a.length - b.length);
-
-  return results;
+  return rankPaths(
+    allPathsFound.map((path) => ({
+      path,
+      labels: path.map((node) => (graph.hasNode(node) ? graph.getNodeAttribute(node, 'label') || node : node)),
+      length: path.length - 1,
+      nodeTypes: path.map((node) =>
+        graph.hasNode(node) ? graph.getNodeAttribute(node, 'nodeType') || 'Unknown' : 'Unknown',
+      ),
+      exists: true,
+    })),
+  );
 }
 
 /**
@@ -80,7 +81,9 @@ export function findPathWithMetapath(
   const visited = new Set<string>();
 
   function dfs(current: string, pathIndex: number, path: string[]) {
-    if (foundPaths.length >= maxPaths) return;
+    if (foundPaths.length >= maxPaths) {
+      return;
+    }
 
     if (pathIndex === metapath.length - 1) {
       if (current === target) {
@@ -93,22 +96,18 @@ export function findPathWithMetapath(
 
     try {
       const neighbors = graph.neighbors(current);
-
       for (const neighbor of neighbors) {
         const nodeType = graph.getNodeAttribute(neighbor, 'nodeType');
-
-        if (nodeType === expectedType && !visited.has(neighbor)) {
-          visited.add(neighbor);
-          path.push(neighbor);
-
-          dfs(neighbor, pathIndex + 1, path);
-
-          path.pop();
-          visited.delete(neighbor);
+        if (nodeType !== expectedType || visited.has(neighbor)) {
+          continue;
         }
+        visited.add(neighbor);
+        path.push(neighbor);
+        dfs(neighbor, pathIndex + 1, path);
+        path.pop();
+        visited.delete(neighbor);
       }
     } catch {
-      // Node has no neighbors
       return;
     }
   }
@@ -116,13 +115,15 @@ export function findPathWithMetapath(
   visited.add(source);
   dfs(source, 0, [source]);
 
-  return foundPaths.map(path => ({
-    path,
-    labels: path.map(node => (graph.hasNode(node) ? graph.getNodeAttribute(node, 'label') || node : node)),
-    length: path.length - 1,
-    nodeTypes: path.map(node =>
-      graph.hasNode(node) ? graph.getNodeAttribute(node, 'nodeType') || 'Unknown' : 'Unknown',
-    ),
-    exists: true,
-  }));
+  return rankPaths(
+    foundPaths.map((path) => ({
+      path,
+      labels: path.map((node) => (graph.hasNode(node) ? graph.getNodeAttribute(node, 'label') || node : node)),
+      length: path.length - 1,
+      nodeTypes: path.map((node) =>
+        graph.hasNode(node) ? graph.getNodeAttribute(node, 'nodeType') || 'Unknown' : 'Unknown',
+      ),
+      exists: true,
+    })),
+  );
 }

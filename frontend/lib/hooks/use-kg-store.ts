@@ -3,6 +3,23 @@ import { create } from 'zustand';
 import type { EdgeAttributes, NodeAttributes } from '../interface';
 import { Trie } from '../trie';
 
+function arraysShallowEqual(left: string[], right: string[]) {
+  if (left === right) {
+    return true;
+  }
+  if (left.length !== right.length) {
+    return false;
+  }
+
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 /**
  * Knowledge Graph Store - Zustand store for KG visualization state
  * Simplified from GraphStore, removing gene-specific logic
@@ -20,6 +37,10 @@ export interface KGStore {
    * Node search query string
    */
   nodeSearchQuery: string;
+  /**
+   * Skip one automatic camera jump when highlights are applied programmatically
+   */
+  skipNextNodeSearchNavigation: boolean;
   /**
    * Sigma instance reference for direct graph access
    */
@@ -69,6 +90,30 @@ export interface KGStore {
   selectedNodes: string[];
 
   /**
+   * Selected edge IDs in the graph
+   */
+  selectedEdges: string[];
+
+  /**
+   * Node currently opened in the details panel
+   */
+  inspectedNodeId: string | null;
+
+  /**
+   * Edge currently opened in the details panel
+   */
+  inspectedEdgeId: string | null;
+
+  /**
+   * Active OptimusKG query controls so other UI surfaces can reuse the same expansion settings
+   */
+  optimusQueryOptions: {
+    radius: number;
+    maxNodes: number;
+    degreeLimit: number;
+  };
+
+  /**
    * Selected radio button for node coloring
    */
   selectedRadioNodeColor: string | undefined;
@@ -111,6 +156,21 @@ export interface KGStore {
    * Set Network Statistics
    */
   setNetworkStatistics: (stats: Partial<KGStore['networkStatistics']>) => void;
+
+  /**
+   * Update graph selection in one place so node and edge selection stay consistent
+   */
+  setGraphSelection: (selection: { nodeIds: string[]; edgeIds: string[] }) => void;
+
+  /**
+   * Update the currently inspected node
+   */
+  setInspectedNodeId: (nodeId: string | null) => void;
+
+  /**
+   * Update the currently inspected edge
+   */
+  setInspectedEdgeId: (edgeId: string | null) => void;
 
   /**
    * Flag to track if statistics have been computed
@@ -174,6 +234,7 @@ export interface KGStore {
 export const useKGStore = create<KGStore>(set => ({
   nodeSuggestions: [],
   nodeSearchQuery: '',
+  skipNextNodeSearchNavigation: false,
   // Sigma instance
   sigmaInstance: null,
 
@@ -191,6 +252,14 @@ export const useKGStore = create<KGStore>(set => ({
   defaultLabelDensity: 1.5,
   defaultLabelSize: 8,
   selectedNodes: [],
+  selectedEdges: [],
+  inspectedNodeId: null,
+  inspectedEdgeId: null,
+  optimusQueryOptions: {
+    radius: 1,
+    maxNodes: 250,
+    degreeLimit: 12,
+  },
   selectedRadioNodeColor: undefined,
   selectedRadioNodeSize: undefined,
   showEdgeColor: false,
@@ -218,6 +287,27 @@ export const useKGStore = create<KGStore>(set => ({
         ...stats,
       },
     }));
+  },
+  setGraphSelection: selection => {
+    set(state => {
+      if (
+        arraysShallowEqual(state.selectedNodes, selection.nodeIds) &&
+        arraysShallowEqual(state.selectedEdges, selection.edgeIds)
+      ) {
+        return state;
+      }
+
+      return {
+        selectedNodes: selection.nodeIds,
+        selectedEdges: selection.edgeIds,
+      };
+    });
+  },
+  setInspectedNodeId: nodeId => {
+    set({ inspectedNodeId: nodeId, inspectedEdgeId: null });
+  },
+  setInspectedEdgeId: edgeId => {
+    set({ inspectedEdgeId: edgeId, inspectedNodeId: null });
   },
   statisticsComputed: false,
   radialAnalysis: {

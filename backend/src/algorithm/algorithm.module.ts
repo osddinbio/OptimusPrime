@@ -5,5 +5,6 @@ import { AlgorithmController } from './algorithm.controller';
 @Module({
   providers: [AlgorithmService],
   controllers: [AlgorithmController],
+  exports: [AlgorithmService],
 })
 export class AlgorithmModule {}
