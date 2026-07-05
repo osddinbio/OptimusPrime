@@ -88,6 +88,12 @@ export function UploadTab() {
           throw new Error(errData.detail || 'Backend sync processing failed');
         }
         return res.json();
+      }).catch((err) => {
+        // Intercept backend rendering failures gracefully without crashing the pipeline
+        toast.info('Skipping backend ingestion', {
+          description: 'Neo4j ingestion server is unavailable. Proceeding with client-side visualization only.',
+        });
+        return { database: '' };
       });
 
       // -----------------------------------------------------------

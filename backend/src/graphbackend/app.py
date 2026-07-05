@@ -8,13 +8,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from neo4j import GraphDatabase
 
-from dotenv import load_dotenv
+# from dotenv import load_dotenv
 
-load_dotenv()
+# load_dotenv()
 
-URI = os.environ["NEO4J_URI"]
-USERNAME = os.environ["NEO4J_USERNAME"]
-PASSWORD = os.environ["NEO4J_PASSWORD"]
+# URI = os.environ["NEO4J_URI_chat"]
+# USERNAME = os.environ["NEO4J_USERNAME"]
+# PASSWORD = os.environ["NEO4J_PASSWORD"]
+
+URI = "bolt://localhost:7687";
+USERNAME = "neo4j";
+PASSWORD = "password123";
 app = FastAPI()
 
 # --------------------------------------------------------

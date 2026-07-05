@@ -654,11 +654,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                   <ModelSelectorInput placeholder='Search models...' />
                   <ModelSelectorList>
                     <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
-<<<<<<< HEAD
                     {['OpenAI', 'DeepSeek AI', 'Meta'].map((chef) => (
-=======
-                    {['OpenAI'].map(chef => (
->>>>>>> origin/merge/optimusKG
                       <ModelSelectorGroup heading={chef} key={chef}>
                         {LLM_MODELS.filter((m) => m.chef === chef).map((m) => (
                           <ModelSelectorItem
