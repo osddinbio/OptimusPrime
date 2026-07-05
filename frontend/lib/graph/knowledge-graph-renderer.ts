@@ -178,6 +178,14 @@ export async function applyKnowledgeGraphStyling(
     const parallelMinIndex = attributes.parallelMinIndex as number | undefined;
     const parallelMaxIndex = attributes.parallelMaxIndex as number | undefined;
     const isUndirected = attributes.undirected === true;
+    const relationshipLabel =
+      typeof attributes.label === 'string' && attributes.label
+        ? attributes.label
+        : typeof attributes.edgeType === 'string' && attributes.edgeType
+          ? attributes.edgeType
+          : typeof attributes.relationship === 'string' && attributes.relationship
+            ? attributes.relationship
+            : undefined;
 
     let edgeType: string;
     let curvature = 0;
@@ -223,6 +231,10 @@ export async function applyKnowledgeGraphStyling(
     // biome-ignore lint/suspicious/noExplicitAny: Dynamic attribute setting requires any type
     graph.setEdgeAttribute(edge, 'type', edgeType as any);
     graph.setEdgeAttribute(edge, 'curvature', curvature);
+    if (relationshipLabel) {
+      graph.setEdgeAttribute(edge, 'label', relationshipLabel);
+      graph.setEdgeAttribute(edge, 'forceLabel', true);
+    }
 
     // Set default color if not present
     if (!attributes.color) {

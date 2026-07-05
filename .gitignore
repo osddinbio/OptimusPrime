@@ -12,3 +12,6 @@ scripts/cypher/*.cypher
 __pycache__/
 
 .github
+
+FEATURES.txt
+DemandKG

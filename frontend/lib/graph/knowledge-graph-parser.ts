@@ -20,6 +20,19 @@ function validateCSVColumns(headers: string[], required: string[]): void {
   }
 }
 
+function parseAttributeValue(value: string): unknown {
+  const trimmed = value.trim();
+  if (!(trimmed.startsWith('[') || trimmed.startsWith('{'))) {
+    return value;
+  }
+
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return value;
+  }
+}
+
 /**
  * Parse JSON files (Graphology SerializedGraph format)
  */
@@ -195,9 +208,9 @@ export async function parseSingleCSV(file: File): Promise<SerializedGraph> {
     const edgeName = row[CSV_SPECIAL_COLUMNS.EDGE_NAME];
 
     // Process source node attributes (source_* prefix)
-    const sourceAttrs: Record<string, string> = {};
-    const targetAttrs: Record<string, string> = {};
-    const edgeAttrs: Record<string, string> = {};
+    const sourceAttrs: Record<string, unknown> = {};
+    const targetAttrs: Record<string, unknown> = {};
+    const edgeAttrs: Record<string, unknown> = {};
 
     for (const [key, value] of Object.entries(row)) {
       const sourceSpecialColumns = [
@@ -215,19 +228,19 @@ export async function parseSingleCSV(file: File): Promise<SerializedGraph> {
 
       if (key.startsWith(CSV_ATTRIBUTE_PREFIXES.SOURCE) && !(sourceSpecialColumns as readonly string[]).includes(key)) {
         const attrName = key.replace(CSV_ATTRIBUTE_PREFIXES.SOURCE, '');
-        sourceAttrs[attrName] = value;
+        sourceAttrs[attrName] = parseAttributeValue(value);
       } else if (
         key.startsWith(CSV_ATTRIBUTE_PREFIXES.TARGET) &&
         !(targetSpecialColumns as readonly string[]).includes(key)
       ) {
         const attrName = key.replace(CSV_ATTRIBUTE_PREFIXES.TARGET, '');
-        targetAttrs[attrName] = value;
+        targetAttrs[attrName] = parseAttributeValue(value);
       } else if (
         key.startsWith(CSV_ATTRIBUTE_PREFIXES.EDGE) &&
         !(edgeSpecialColumns as readonly string[]).includes(key)
       ) {
         const attrName = key.replace(CSV_ATTRIBUTE_PREFIXES.EDGE, '');
-        edgeAttrs[attrName] = value;
+        edgeAttrs[attrName] = parseAttributeValue(value);
       }
     }
 
@@ -385,11 +398,11 @@ export async function parseTwoCSV(nodesFile: File, edgesFile: File): Promise<Ser
     const nodeType = row[CSV_SPECIAL_COLUMNS.NODE_TYPE];
 
     // Extract node_* attributes
-    const nodeAttrs: Record<string, string> = {};
+    const nodeAttrs: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(row)) {
       if (key.startsWith(CSV_ATTRIBUTE_PREFIXES.NODE)) {
         const attrName = key.replace(CSV_ATTRIBUTE_PREFIXES.NODE, '');
-        nodeAttrs[attrName] = value;
+        nodeAttrs[attrName] = parseAttributeValue(value);
       }
     }
 
@@ -412,11 +425,11 @@ export async function parseTwoCSV(nodesFile: File, edgesFile: File): Promise<Ser
     const edgeName = row[CSV_SPECIAL_COLUMNS.EDGE_NAME_ALT];
 
     // Extract edge_* attributes
-    const edgeAttrs: Record<string, string> = {};
+    const edgeAttrs: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(row)) {
       if (key.startsWith(CSV_ATTRIBUTE_PREFIXES.EDGE)) {
         const attrName = key.replace(CSV_ATTRIBUTE_PREFIXES.EDGE, '');
-        edgeAttrs[attrName] = value;
+        edgeAttrs[attrName] = parseAttributeValue(value);
       }
     }
 
