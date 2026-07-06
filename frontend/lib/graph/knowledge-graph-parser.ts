@@ -160,7 +160,8 @@ export async function parseSingleCSV(file: File): Promise<SerializedGraph> {
     const sourceId = row[CSV_SPECIAL_COLUMNS.SOURCE_ID];
     const targetId = row[CSV_SPECIAL_COLUMNS.TARGET_ID];
 
-    if (!sourceId || !targetId) continue;
+    if (!sourceId) continue;
+    if (!targetId) continue;
 
     // Check for self-loops
     if (sourceId === targetId) {
@@ -255,6 +256,10 @@ export async function parseSingleCSV(file: File): Promise<SerializedGraph> {
     } else {
       // Merge attributes if node exists
       graph.mergeNodeAttributes(sourceId, sourceAttrs);
+    }
+
+    if (!targetId) {
+      continue;
     }
 
     // Add target node (deduplicate)
