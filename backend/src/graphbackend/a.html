@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Neo4j Upload Test</title>
+
+<style>
+body{
+    font-family:Arial,sans-serif;
+    background:#f4f4f4;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    height:100vh;
+}
+
+.card{
+    width:500px;
+    background:white;
+    padding:30px;
+    border-radius:12px;
+    box-shadow:0 5px 20px rgba(0,0,0,.15);
+}
+
+h2{
+    margin-top:0;
+}
+
+input{
+    width:100%;
+    margin:20px 0;
+}
+
+button{
+    width:100%;
+    padding:12px;
+    border:none;
+    background:#2563eb;
+    color:white;
+    border-radius:8px;
+    font-size:16px;
+    cursor:pointer;
+}
+
+button:hover{
+    background:#1d4ed8;
+}
+
+#result{
+    margin-top:20px;
+    background:#eee;
+    padding:15px;
+    border-radius:8px;
+    white-space:pre-wrap;
+}
+</style>
+
+</head>
+<body>
+
+<div class="card">
+
+<h2>Knowledge Graph Upload Test</h2>
+
+<input id="file" type="file" accept=".csv">
+
+<button onclick="upload()">
+Upload CSV
+</button>
+
+<div id="result"></div>
+
+</div>
+
+<script>
+
+async function upload(){
+
+    const file=document.getElementById("file").files[0];
+
+    if(!file){
+        alert("Choose a csv");
+        return;
+    }
+
+    const formData=new FormData();
+    formData.append("file",file);
+
+    document.getElementById("result").innerHTML="Uploading...";
+
+    try{
+
+        const response=await fetch("http://localhost:8001/upload",{
+
+            method:"POST",
+            body:formData
+
+        });
+
+        const data=await response.json();
+
+        document.getElementById("result").innerHTML=
+JSON.stringify(data,null,4);
+
+    }
+
+    catch(err){
+
+        document.getElementById("result").innerHTML=
+err.toString();
+
+    }
+
+}
+
+</script>
+
+</body>
+</html>

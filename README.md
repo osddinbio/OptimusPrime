@@ -272,7 +272,7 @@ A complete changelog can be found on [website](https://tbep.missouri.edu/docs/CH
    > 💡 **NOTE**
    > If you are a developer, you can run use [docker-compose.dev.yml](../docker-compose.dev.yml) file to run the services in development mode. This will allow you to make changes in the code and see the changes reflected in the browser without restarting the services.
    > ```bash
-   > docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+   > docker compose -f compose.yml -f compose.dev.yml up -d --build
    > ```
 
 For more information of backend and frontend, refer to the respective README files in the [backend](https://github.com/mizzoudbl/tbep-backend/blob/main/README.md) and [frontend](https://github.com/mizzoudbl/tbep-frontend/blob/main/README.md) directories.

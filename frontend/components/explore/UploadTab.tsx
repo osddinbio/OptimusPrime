@@ -17,6 +17,8 @@ import { NETWORK_STORAGE_KEYS } from '@/lib/interface/knowledge-graph';
 import { distinct, idbRequestToPromise, idbTransactionDone, openDB } from '@/lib/utils';
 import { detectUploadType } from '@/utils/filedetector';
 
+
+const uploadUrl = process.env.NEXT_GRAPH_UPLOAD_URL || 'http://localhost:8001/upload';
 const SUPPORTED_FORMATS = {
   network: {
     title: 'Gene Networks',
@@ -24,7 +26,6 @@ const SUPPORTED_FORMATS = {
     exts: ['CSV'],
     preview: 'gene1,gene2,score\nBRCA1,TP53,0.95\nTP53,EGFR,0.87\nAKT1,MTOR,0.99',
     links: [{ label: 'CSV', href: '/examples/network.csv' }],
-    //  { label: 'JSON', href: '/examples/network.json' }
   },
   kg: {
     title: 'Knowledge Graphs',
@@ -33,10 +34,6 @@ const SUPPORTED_FORMATS = {
     preview: 'source_id,target_id,edge_type\nBRCA1,BreastCancer,ASSOCIATES\nEGFR,Erlotinib,TARGETED_BY',
     links: [
       { label: 'CSV', href: '/examples/kg.csv' },
-      // { label: 'JSON', href: '/examples/kg.json' },
-      // { label: 'GraphML', href: '/examples/kg.graphml' },
-      // { label: 'GEXF', href: '/examples/kg.gexf' },
-      // { label: 'ZIP', href: '/examples/kg.zip' }
     ],
   },
 };
@@ -49,6 +46,9 @@ export function UploadTab() {
   const [tableOpen, setTableOpen] = useState(false);
   const [geneIDs, setGeneIDs] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  
+  // Dynamic state context tracking variable to pass cross-functional database naming values
+  const [backendDbSession, setBackendDbSession] = useState<string>('');
   const uploadFileId = useId();
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -73,10 +73,42 @@ export function UploadTab() {
 
     setLoading(true);
     try {
+      // -----------------------------------------------------------
+      // Parallel Step A: Initialize Backend Multi-Tenant Provisioning Channel
+      // -----------------------------------------------------------
+      const formData = new FormData();
+      formData.append('file', file);
+      
+      const backendUploadPromise = fetch( uploadUrl, {
+        method: 'POST',
+        body: formData,
+      }).then(async (res) => {
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.detail || 'Backend sync processing failed');
+        }
+        return res.json();
+      }).catch((err) => {
+        // Intercept backend rendering failures gracefully without crashing the pipeline
+        toast.info('Skipping backend ingestion', {
+          description: 'Neo4j ingestion server is unavailable. Proceeding with client-side visualization only.',
+        });
+        return { database: '' };
+      });
+
+      // -----------------------------------------------------------
+      // Step B: Preserved Original Frontend Validation Architectures
+      // -----------------------------------------------------------
       const uploadType = await detectUploadType(file);
+      
       if (uploadType === 'knowledge-graph') {
         try {
           const graphData = await parseKnowledgeGraph([file]);
+          
+          // Wait for both frontend client-side extraction and the parallel backend upload to resolve
+          const [backendResult] = await Promise.all([backendUploadPromise, Promise.resolve(graphData)]);
+          const dbSessionName = backendResult.database;
+
           graphData.attributes = {
             ...graphData.attributes,
             originalFileName: file.name,
@@ -94,14 +126,22 @@ export function UploadTab() {
           await idbRequestToPromise(store.put(graphData, NETWORK_STORAGE_KEYS.KNOWLEDGE_GRAPH));
           await transactionDone;
 
-          toast.success('Knowledge graph uploaded successfully');
-          window.open('/knowledge-graph-optimus', '_blank');
+          toast.success('Knowledge graph processed successfully');
+          
+          // Instantly transition window path viewport directly into workspace view
+          window.location.href = `/knowledge-graph?database=${encodeURIComponent(dbSessionName)}`;
           return;
         } catch (error) {
           toast.error(error instanceof Error ? error.message : 'Failed to parse graph');
           return;
         }
       }
+
+      // --- Gene Networks Interaction Pathway Flow ---
+      // Listen for the async background thread execution to capture state for subsequent table confirmation shifts
+      backendUploadPromise
+        .then((result) => setBackendDbSession(result.database))
+        .catch((err) => console.error('Parallel network background sync failed:', err));
 
       let distinctSeedGenes: string[] = [];
       const ext = file.name.split('.').pop()?.toLowerCase();
@@ -145,6 +185,8 @@ export function UploadTab() {
       }
       setGeneIDs(distinctSeedGenes);
       setTableOpen(true);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Upload initialization failed');
     } finally {
       setLoading(false);
     }
@@ -163,7 +205,9 @@ export function UploadTab() {
     await idbRequestToPromise(store.put(file, NETWORK_STORAGE_KEYS.GENE_NETWORK));
     await transactionDone;
     toast.success('File uploaded successfully');
-    window.open(`/network?file=${encodeURIComponent(NETWORK_STORAGE_KEYS.GENE_NETWORK)}`, '_blank');
+    
+    // Instantly transition viewport window directly into network workspace passing query tracking tokens
+    window.location.href = `/network?file=${encodeURIComponent(NETWORK_STORAGE_KEYS.GENE_NETWORK)}&database=${encodeURIComponent(backendDbSession)}`;
   };
 
   return (
@@ -200,8 +244,7 @@ export function UploadTab() {
               <TooltipContent className='max-w-sm text-xs p-3 space-y-1.5' side='left'>
                 <p className='font-semibold text-white'>Automated Verification Pipeline</p>
                 <p className='text-white leading-normal'>
-                The platform automatically detects the
-              file format and opens the appropriate visualization.
+                  The platform automatically detects the file format and opens the appropriate visualization.
                 </p>
               </TooltipContent>
             </Tooltip>
@@ -266,7 +309,7 @@ export function UploadTab() {
           ))}
         </div>
 
-        <Button type='submit' className='relative w-full overflow-hidden font-semibold hover:opacity-90'>
+        <Button type='submit' className='relative w-full overflow-hidden font-semibold hover:opacity-90' disabled={loading}>
           <AnimatedNetworkBackground
             className='pointer-events-none absolute inset-0 h-full w-full opacity-40'
             moving={loading}
@@ -276,7 +319,7 @@ export function UploadTab() {
             {loading ? (
               <>
                 <LoaderIcon className='mr-2 animate-spin' size={20} />
-                <span className='hidden sm:inline'>Submitting...</span>
+                <span className='hidden sm:inline'>Parsing & Routing...</span>
               </>
             ) : (
               'Submit'

@@ -8,6 +8,7 @@ import cookieParser from 'cookie-parser';
 import { json, urlencoded } from 'express';
 import { initializeLangfuseTracing } from './instrumentation';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import * as express from 'express'; // 1. Import express to access its json body-parser middleware
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -20,36 +21,36 @@ async function bootstrap() {
   app.set('trust proxy', 'loopback');
 
   const allowedOrigins =
-  process.env.FRONTEND_URLS?.split(',')
-    .map(origin => origin.trim())
-    .filter(Boolean) ?? [];
+    process.env.FRONTEND_URLS?.split(',')
+      .map(origin => origin.trim())
+      .filter(Boolean) ?? [];
 
-app.enableCors({
-  origin: (requestOrigin, callback) => {
-    // Allow curl, Postman, server-to-server requests
-    if (!requestOrigin) {
-      return callback(null, true);
-    }
+  app.enableCors({
+    origin: (requestOrigin, callback) => {
+      // Allow curl, Postman, server-to-server requests
+      if (!requestOrigin) {
+        return callback(null, true);
+      }
 
-    // Allow everything outside production
-    if (process.env.NODE_ENV !== 'production') {
-      return callback(null, true);
-    }
+      // Allow everything outside production
+      if (process.env.NODE_ENV !== 'production') {
+        return callback(null, true);
+      }
 
-    // Allow configured frontends
-    if (allowedOrigins.includes(requestOrigin)) {
-      return callback(null, true);
-    }
+      // Allow configured frontends
+      if (allowedOrigins.includes(requestOrigin)) {
+        return callback(null, true);
+      }
 
-    return callback(new Error(`CORS blocked origin: ${requestOrigin}`));
-  },
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-});
+      return callback(new Error(`CORS blocked origin: ${requestOrigin}`));
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  });
   
 	  app.use(compression());
-	  app.use(json({ limit: '5mb' }));
-	  app.use(urlencoded({ extended: true, limit: '5mb' }));
+	  app.use(json({ limit: '50mb' }));
+	  app.use(urlencoded({ extended: true, limit: '50mb' }));
 	  app.use(cookieParser());
   await app.listen(configService.get('PORT', 4000));
 }
