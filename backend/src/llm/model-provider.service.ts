@@ -29,7 +29,16 @@ export class ModelProviderService {
     return Boolean(this.modelRegistry);
   }
 
-  getRegistry() {
+  getRegistry(customApiKey?: string) {
+    if (customApiKey) {
+      return createProviderRegistry({
+        openai: createOpenAICompatible({
+          name: 'openai',
+          apiKey: customApiKey,
+          baseURL: 'https://api.openai.com/v1',
+        }),
+      });
+    }
     return this.modelRegistry;
   }
 

@@ -96,7 +96,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
 
   generateResponseStream(promptDto: PromptDto) {
     const model = this.modelProviderService.resolveModel(promptDto.model, 'high');
-    const modelRegistry = this.modelProviderService.getRegistry();
+    const modelRegistry = this.modelProviderService.getRegistry(promptDto.apiKey);
     if (!modelRegistry) {
       throw new Error('OpenAI model registry is unavailable');
     }
@@ -160,7 +160,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
    */
   generateKGChatStream(promptDto: PromptDto) {
     const modelId = this.modelProviderService.resolveModel(promptDto.model, 'low');
-    const modelRegistry = this.modelProviderService.getRegistry();
+    const modelRegistry = this.modelProviderService.getRegistry(promptDto.apiKey);
     if (!modelRegistry) {
       throw new Error('OpenAI model registry is unavailable');
     }
@@ -518,7 +518,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
 
   generateExploreResponseStream(promptDto: PromptDto) {
     const model = this.resolveExploreModel(promptDto.model as ModelId | undefined);
-    const modelRegistry = this.modelProviderService.getRegistry();
+    const modelRegistry = this.modelProviderService.getRegistry(promptDto.apiKey);
     if (!modelRegistry) {
       throw new Error('OpenAI model registry is unavailable');
     }
@@ -528,7 +528,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     return createUIMessageStream<ExploreChatUIMessage>({
       originalMessages: messages as ExploreChatUIMessage[],
       execute: async ({ writer }) => {
-        const structuredAnswer = query.length > 0 ? await this.generateExploreBiomedicalAnswer(query, messages, model) : undefined;
+        const structuredAnswer = query.length > 0 ? await this.generateExploreBiomedicalAnswer(query, messages, model, promptDto.apiKey) : undefined;
         if (structuredAnswer && this.hasSufficientBiomedicalExtraction(structuredAnswer.answer, structuredAnswer)) {
           this.writeText(writer, structuredAnswer.answer);
           writer.write({
@@ -561,11 +561,12 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     query: string,
     messages: UIMessage[],
     model: `openai:${string}`,
+    apiKey?: string,
   ) {
     try {
       const draftAnswer = this.extractLatestAssistantText(messages);
       const { object } = await generateObject({
-        model: this.modelProviderService.getRegistry()!.languageModel(model),
+        model: this.modelProviderService.getRegistry(apiKey)!.languageModel(model),
         schema: BiomedicalAnswerSchema,
         system: EXPLORE_BIOMEDICAL_ANSWER_SYSTEM_PROMPT,
         prompt: buildExploreBiomedicalAnswerPrompt(query, draftAnswer),
@@ -580,7 +581,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
         return object;
       }
 
-      const recovered = await this.recoverBiomedicalExtraction(query, object.answer, model);
+      const recovered = await this.recoverBiomedicalExtraction(query, object.answer, model, apiKey);
       if (recovered) {
         const patched = {
           ...object,
@@ -602,10 +603,11 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     query: string,
     answer: string,
     model: `openai:${string}`,
+    apiKey?: string,
   ): Promise<BiomedicalExtraction | undefined> {
     try {
       const { object } = await generateObject({
-        model: this.modelProviderService.getRegistry()!.languageModel(model),
+        model: this.modelProviderService.getRegistry(apiKey)!.languageModel(model),
         schema: BiomedicalExtractionSchema,
         system: EXPLORE_BIOMEDICAL_RECOVERY_EXTRACTION_SYSTEM_PROMPT,
         prompt: buildExploreBiomedicalRecoveryExtractionPrompt(query, answer),

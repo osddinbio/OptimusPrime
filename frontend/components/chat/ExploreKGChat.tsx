@@ -11,6 +11,7 @@ import {
   Loader2Icon,
   RefreshCcwIcon,
   Trash2Icon,
+  CrownIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -74,6 +75,15 @@ import {
 } from '../ai-elements/prompt-input';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '../ai-elements/reasoning';
 import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '../ui/dialog';
 
 type CheckpointType = {
   id: string;
@@ -380,6 +390,8 @@ export function ExploreKGChat() {
   const [isChatOpen, setIsChatOpen] = React.useState(false);
   const [model, setModel] = React.useState<(typeof LLM_MODELS)[number]['id']>(LLM_MODELS[0].id);
   const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
+  const [apiDialogOpen, setApiDialogOpen] = React.useState(false);
+  const [apiKey, setApiKey] = React.useState('');
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
   const [networkByMessageId, setNetworkByMessageId] = React.useState<Record<string, AssistantNetworkState>>({});
   const [handoffState, setHandoffState] = React.useState<{ message: string } | null>(null);
@@ -527,6 +539,7 @@ export function ExploreKGChat() {
           model,
           sessionId,
           userId: getUserId(),
+          apiKey: apiKey || undefined,
         },
       },
     );
@@ -840,6 +853,25 @@ export function ExploreKGChat() {
 
   const renderPromptInput = () => (
     <PromptInputProvider>
+      <Dialog open={apiDialogOpen} onOpenChange={setApiDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>OpenAI API Key</DialogTitle>
+            <DialogDescription>
+              Please provide your OpenAI API key to use this model.
+            </DialogDescription>
+          </DialogHeader>
+          <Input 
+            type="password" 
+            placeholder="API Key (Optional)" 
+            value={apiKey} 
+            onChange={(e) => setApiKey(e.target.value)}
+          />
+          <DialogFooter>
+            <Button onClick={() => setApiDialogOpen(false)}>Save</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
         <PromptInputAttachments>{(attachment) => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
         <PromptInputBody>
@@ -858,7 +890,12 @@ export function ExploreKGChat() {
               <ModelSelectorTrigger asChild>
                 <PromptInputButton>
                   {selectedModelData?.chefSlug && <ModelSelectorLogo provider={selectedModelData.chefSlug} />}
-                  {selectedModelData && <ModelSelectorName>{selectedModelData.name}</ModelSelectorName>}
+                  {selectedModelData && (
+                    <ModelSelectorName className="flex items-center gap-1.5">
+                      <span>{selectedModelData.name}</span>
+                      {selectedModelData.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+                    </ModelSelectorName>
+                  )}
                 </PromptInputButton>
               </ModelSelectorTrigger>
               <ModelSelectorContent>
@@ -873,11 +910,17 @@ export function ExploreKGChat() {
                           onSelect={() => {
                             setModel(entry.id);
                             setModelSelectorOpen(false);
+                            setApiDialogOpen(true);
                           }}
                           value={entry.id}
                         >
                           <ModelSelectorLogo provider={entry.chefSlug} />
-                          <ModelSelectorName>{entry.name}</ModelSelectorName>
+                          <ModelSelectorName>
+                            <div className='flex items-center gap-1.5'>
+                              <span>{entry.name}</span>
+                              {entry.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+                            </div>
+                          </ModelSelectorName>
                           <ModelSelectorLogoGroup>
                             {entry.providers.map((provider) => (
                               <ModelSelectorLogo key={provider} provider={provider} />

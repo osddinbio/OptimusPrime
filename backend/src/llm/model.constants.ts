@@ -4,6 +4,9 @@ import { createZodDto } from 'nestjs-zod';
 export const MODEL_DEFINITIONS = {
   GPT_4_1_MINI: { provider: 'openai', name: 'gpt-4.1-mini' },
   GPT_5_MINI: { provider: 'openai', name: 'gpt-5-mini' },
+  GPT_5: { provider: 'openai', name: 'gpt-5' },
+  GPT_4O: { provider: 'openai', name: 'gpt-4o' },
+  GPT_3_5_TURBO: { provider: 'openai', name: 'gpt-3.5-turbo' },
 } as const;
 
 export type ModelKey = keyof typeof MODEL_DEFINITIONS;
@@ -33,6 +36,7 @@ export function getModelId(key: ModelKey): ModelId {
 export const PromptDtoSchema = z.object({
   text: z.string().optional(),
   model: z.enum(MODEL_ID_LIST).optional(),
+  apiKey: z.string().optional(),
   messages: z.array(z.any()).optional(),
   sessionId: z.string().optional(),
   userId: z.string().optional(),

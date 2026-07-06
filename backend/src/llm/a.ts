@@ -40,6 +40,7 @@ import {
   createOpenAICompatible,
   OpenAICompatibleProvider,
 } from '@ai-sdk/openai-compatible';
+import { ModelProviderService } from './model-provider.service';
 
 import { tavily } from '@tavily/core';
 
@@ -56,18 +57,13 @@ import { ToolUniverseMcpService } from './tooluniverse-mcp.service';
 @Injectable()
 export class LangGraphService {
 
-	  //basic configuration 
-	  private modelRegistry: ProviderRegistryProvider<
-	    Record<string, OpenAICompatibleProvider>,
-	    ':'
-	  >;
-
   private tavilyClient:
     ReturnType<typeof tavily> | null = null;
 
 	  constructor(
 	    private configService: ConfigService,
 	    private readonly toolUniverseMcpService: ToolUniverseMcpService,
+      private readonly modelProviderService: ModelProviderService,
 	  ) {
 	    const openAiApiKey =
 	      this.configService.get<string>(
@@ -84,24 +80,6 @@ export class LangGraphService {
         apiKey: tavilyApiKey,
       });
     }
-
-	    const providers: Record<
-	      string,
-	      OpenAICompatibleProvider
-	    > = {
-	      openai:
-	        createOpenAICompatible({
-	          name: 'openai',
-	          apiKey: openAiApiKey,
-	          baseURL:
-	            'https://api.openai.com/v1',
-	        }),
-	    };
-
-		    this.modelRegistry =
-		      createProviderRegistry(
-		        providers,
-		      );
 		  }
 
   //prompts
@@ -135,6 +113,7 @@ private readonly KG_PLANNING_PROMPT =KG_PLANNING_PROMPT;
 
   private createLangChainModel(
     modelId: `openai:${string}`,
+    apiKey?: string,
   ) {
     return new ChatOpenAI({
       model:
@@ -143,7 +122,7 @@ private readonly KG_PLANNING_PROMPT =KG_PLANNING_PROMPT;
         ),
 
       apiKey:
-        this.configService.get<string>(
+        apiKey || this.configService.get<string>(
           'OPENAI_API_KEY',
         ),
 
@@ -287,9 +266,12 @@ private readonly KG_PLANNING_PROMPT =KG_PLANNING_PROMPT;
       ),
     ];
 
+    const registry = this.modelProviderService.getRegistry(promptDto.apiKey);
+    if (!registry) throw new Error("Model registry unavailable");
+
     return streamText({
       model:
-        this.modelRegistry.languageModel(
+        registry.languageModel(
           model,
         ),
 
@@ -547,6 +529,7 @@ ${nodes}
     const model =
       this.createLangChainModel(
         modelId,
+        promptDto.apiKey,
       );
 
     // Build LangGraph/Base messages from the incoming PromptDto.
@@ -690,9 +673,12 @@ Start every response with the execution plan.
       ),
     ];
 
+    const registry = this.modelProviderService.getRegistry(promptDto.apiKey);
+    if (!registry) throw new Error("Model registry unavailable");
+
     return streamText({
       model:
-        this.modelRegistry.languageModel(
+        registry.languageModel(
           modelId,
         ),
 

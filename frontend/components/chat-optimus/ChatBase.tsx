@@ -2,12 +2,22 @@
 
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
-import { BookmarkIcon, CheckIcon, RefreshCcwIcon } from 'lucide-react';
+import { BookmarkIcon, CheckIcon, RefreshCcwIcon, CrownIcon } from 'lucide-react';
 import React from 'react';
 import { toast } from 'sonner';
 import { LLM_MODELS } from '@/lib/data';
 import { generateSessionId, getUserId } from '@/lib/langfuse-tracking';
 import { cn, envURL } from '@/lib/utils';
+import { Input } from '../ui/input';
+import { Button } from '../ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '../ui/dialog';
 import { Checkpoint, CheckpointIcon, CheckpointTrigger } from '../ai-elements/checkpoint';
 import { Conversation, ConversationContent, ConversationScrollButton } from '../ai-elements/conversation';
 import {
@@ -92,7 +102,9 @@ export interface ChatBaseRenderProps {
 export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
   const [model, setModel] = React.useState<(typeof LLM_MODELS)[number]['id']>(LLM_MODELS[0].id);
   const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
+  const [apiDialogOpen, setApiDialogOpen] = React.useState(false);
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
+  const [apiKey, setApiKey] = React.useState('');
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
 
   // Generate unique IDs for Langfuse session tracking
@@ -143,7 +155,7 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
     }
 
     onChatOpen?.(true);
-    sendMessage({ text: message.text }, { body: { model, sessionId, userId: getUserId() } });
+    sendMessage({ text: message.text }, { body: { model, sessionId, userId: getUserId(), apiKey: apiKey || undefined } });
   };
 
   const handleDeleteMessages = () => {
@@ -277,6 +289,25 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
 
     return (
       <PromptInputProvider>
+        <Dialog open={apiDialogOpen} onOpenChange={setApiDialogOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>OpenAI API Key</DialogTitle>
+              <DialogDescription>
+                Please provide your OpenAI API key to use this model.
+              </DialogDescription>
+            </DialogHeader>
+            <Input 
+              type="password" 
+              placeholder="API Key (Optional)" 
+              value={apiKey} 
+              onChange={(e) => setApiKey(e.target.value)}
+            />
+            <DialogFooter>
+              <Button onClick={() => setApiDialogOpen(false)}>Save</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
           <PromptInputAttachments>{attachment => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
           <PromptInputBody>
@@ -295,7 +326,12 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
                 <ModelSelectorTrigger asChild>
                   <PromptInputButton>
                     {selectedModelData?.chefSlug && <ModelSelectorLogo provider={selectedModelData.chefSlug} />}
-                    {selectedModelData && <ModelSelectorName>{selectedModelData.name}</ModelSelectorName>}
+                    {selectedModelData && (
+                      <ModelSelectorName className="flex items-center gap-1.5">
+                        <span>{selectedModelData.name}</span>
+                        {selectedModelData.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+                      </ModelSelectorName>
+                    )}
                   </PromptInputButton>
                 </ModelSelectorTrigger>
                 <ModelSelectorContent>
@@ -310,11 +346,17 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
                             onSelect={() => {
                               setModel(m.id);
                               setModelSelectorOpen(false);
+                              setApiDialogOpen(true);
                             }}
                             value={m.id}
                           >
                             <ModelSelectorLogo provider={m.chefSlug} />
-                            <ModelSelectorName>{m.name}</ModelSelectorName>
+                            <ModelSelectorName>
+                              <div className='flex items-center gap-1.5'>
+                                <span>{m.name}</span>
+                                {m.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+                              </div>
+                            </ModelSelectorName>
                             <ModelSelectorLogoGroup>
                               {m.providers.map(provider => (
                                 <ModelSelectorLogo key={provider} provider={provider} />

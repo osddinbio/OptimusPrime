@@ -2,7 +2,7 @@
 
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
-import { BookmarkIcon, BugIcon, CheckIcon, ChevronDownIcon, LightbulbIcon, Loader2Icon, RefreshCcwIcon } from 'lucide-react';
+import { BookmarkIcon, BugIcon, CheckIcon, ChevronDownIcon, LightbulbIcon, Loader2Icon, RefreshCcwIcon, CrownIcon } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import React from 'react';
 import { toast } from 'sonner';
@@ -80,6 +80,16 @@ import {
 } from '../ai-elements/prompt-input';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '../ai-elements/reasoning';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '../ui/dialog';
 
 type CheckpointType = {
   id: string;
@@ -972,6 +982,8 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   const pathname = usePathname();
   const [model, setModel] = React.useState<(typeof LLM_MODELS)[number]['id']>(LLM_MODELS[0].id);
   const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
+  const [apiDialogOpen, setApiDialogOpen] = React.useState(false);
+  const [apiKey, setApiKey] = React.useState('');
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
   const [draftText, setDraftText] = React.useState('');
   const [handoffState, setHandoffState] = React.useState<null | { message: string }>(null);
@@ -1250,6 +1262,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           model,
           sessionId,
           userId: getUserId(),
+          apiKey: apiKey || undefined,
           selectedNodeContext,
           selectedEdgeContext,
           networkContext,
@@ -1442,6 +1455,25 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 
     return (
       <PromptInputProvider>
+        <Dialog open={apiDialogOpen} onOpenChange={setApiDialogOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>OpenAI API Key</DialogTitle>
+              <DialogDescription>
+                Please provide your OpenAI API key to use this model.
+              </DialogDescription>
+            </DialogHeader>
+            <Input 
+              type="password" 
+              placeholder="API Key (Optional)" 
+              value={apiKey} 
+              onChange={(e) => setApiKey(e.target.value)}
+            />
+            <DialogFooter>
+              <Button onClick={() => setApiDialogOpen(false)}>Save</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         <PromptInputValueSync value={draftText} />
         <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
           <PromptInputAttachments>{(attachment) => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
@@ -1465,8 +1497,13 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                 <ModelSelectorTrigger asChild>
                   <PromptInputButton>
                     {selectedModelData?.chefSlug && <ModelSelectorLogo provider={selectedModelData.chefSlug} />}
-                    {selectedModelData && <ModelSelectorName>{selectedModelData.name}</ModelSelectorName>}
-                  </PromptInputButton>
+                  {selectedModelData && (
+                    <ModelSelectorName className="flex items-center gap-1.5">
+                      <span>{selectedModelData.name}</span>
+                      {selectedModelData.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+                    </ModelSelectorName>
+                  )}
+                </PromptInputButton>
                 </ModelSelectorTrigger>
                 <ModelSelectorContent>
                   <ModelSelectorInput placeholder='Search models...' />
@@ -1480,11 +1517,17 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                             onSelect={() => {
                               setModel(entry.id);
                               setModelSelectorOpen(false);
+                              setApiDialogOpen(true);
                             }}
                             value={entry.id}
                           >
                             <ModelSelectorLogo provider={entry.chefSlug} />
-                            <ModelSelectorName>{entry.name}</ModelSelectorName>
+                            <ModelSelectorName>
+                            <div className='flex items-center gap-1.5'>
+                              <span>{entry.name}</span>
+                              {entry.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+                            </div>
+                          </ModelSelectorName>
                             <ModelSelectorLogoGroup>
                               {entry.providers.map((provider) => (
                                 <ModelSelectorLogo key={provider} provider={provider} />

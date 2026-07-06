@@ -29,6 +29,24 @@ import {
 
 import { ThrottlerBehindProxyGuard } from './llm-throttle.guard';
 
+function formatOpenAIError(error: unknown, defaultMessage: string): string {
+  const message = error instanceof Error ? error.message : defaultMessage;
+  const lowerMsg = message.toLowerCase();
+  
+  if (lowerMsg.includes('api key') || lowerMsg.includes('401') || lowerMsg.includes('unauthorized')) {
+    if (lowerMsg.includes('expired') || lowerMsg.includes('quota') || lowerMsg.includes('429')) {
+      return 'Your OpenAI API key has expired or you have exceeded your quota. Please check your plan and billing details.';
+    }
+    return 'Invalid OpenAI API key provided. Please verify your API key and try again.';
+  }
+  
+  if (lowerMsg.includes('429') || lowerMsg.includes('quota')) {
+    return 'You have exceeded your current OpenAI API quota or rate limit. Please check your plan and billing details.';
+  }
+  
+  return message;
+}
+
 type TraceRequest = PromptDto & {
   model?: string;
   messages?: Array<unknown>;
@@ -96,9 +114,8 @@ export class LlmController {
             res,
           );
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message  : 'Failed to generate response stream';
-
-          throw new HttpException( errorMessage, HttpStatus.INTERNAL_SERVER_ERROR,);
+          const errorMessage = formatOpenAIError(error, 'Failed to generate response stream');
+          throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
         }
       },
 
@@ -157,15 +174,8 @@ export class LlmController {
             plan,
           };
         } catch (error) {
-          const errorMessage =
-            error instanceof Error
-              ? error.message
-              : 'Failed to generate KG plan';
-
-          throw new HttpException(
-            errorMessage,
-            HttpStatus.INTERNAL_SERVER_ERROR,
-          );
+          const errorMessage = formatOpenAIError(error, 'Failed to generate KG plan');
+          throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
         }
       },
 
@@ -204,7 +214,7 @@ export class LlmController {
             status: HttpStatus.OK,
           });
         } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : 'Failed to generate explore response stream';
+          const errorMessage = formatOpenAIError(error, 'Failed to generate explore response stream');
           throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
         }
       },
@@ -275,15 +285,8 @@ export class LlmController {
             res,
           );
         } catch (error) {
-          const errorMessage =
-            error instanceof Error
-              ? error.message
-              : 'Failed to generate KG chat stream';
-
-          throw new HttpException(
-            errorMessage,
-            HttpStatus.INTERNAL_SERVER_ERROR,
-          );
+          const errorMessage = formatOpenAIError(error, 'Failed to generate KG chat stream');
+          throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
         }
       },
 
