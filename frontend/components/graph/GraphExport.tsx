@@ -19,6 +19,20 @@ import { downloadFile, type EventMessage, Events, eventEmitter } from '@/lib/uti
 export function GraphExport({ highlightedNodesRef }: { highlightedNodesRef?: React.RefObject<Set<string>> }) {
   const sigma = useSigma<NodeAttributes, EdgeAttributes>();
 
+  const getNodeGeneName = (nodeId: string) => {
+    const graph = sigma.getGraph();
+    const candidateAttributes = ['symbol', 'gene_symbol', 'name', 'gene_name', 'label'] as const;
+
+    for (const attribute of candidateAttributes) {
+      const value = graph.getNodeAttribute(nodeId, attribute);
+      if (typeof value === 'string' && value.trim().length > 0 && value !== nodeId) {
+        return value;
+      }
+    }
+
+    return nodeId;
+  };
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: I won't write reason
   useEffect(() => {
     eventEmitter.on(Events.EXPORT, ({ format, all, csvType }: EventMessage[Events.EXPORT]) => {
@@ -90,7 +104,7 @@ export function GraphExport({ highlightedNodesRef }: { highlightedNodesRef?: Rea
 
               return {
                 ID: nodeId,
-                Gene_name: graph.getNodeAttribute(nodeId, 'label'),
+                Gene_name: getNodeGeneName(nodeId),
                 Description: graph.getNodeAttribute(nodeId, 'description'),
                 ...universalProperties,
               };
@@ -103,13 +117,21 @@ export function GraphExport({ highlightedNodesRef }: { highlightedNodesRef?: Rea
                 if (nodeSet.has(source) && nodeSet.has(target)) {
                   acc.push({
                     Source: source,
+                    Source_Gene_name: getNodeGeneName(source),
                     Target: target,
+                    Target_Gene_name: getNodeGeneName(target),
                     Score: attributes.score ?? 0,
                   });
                 }
                 return acc;
               },
-              [] as { Source: string; Target: string; Score: number }[],
+              [] as {
+                Source: string;
+                Source_Gene_name: string;
+                Target: string;
+                Target_Gene_name: string;
+                Score: number;
+              }[],
             ),
           );
           // Handle csvType

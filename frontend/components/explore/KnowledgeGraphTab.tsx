@@ -229,8 +229,8 @@ export function KnowledgeGraphTab() {
         description: `${graphData.nodes.length} nodes, ${graphData.edges.length} edges`,
       });
 
-      // Navigate to knowledge graph visualization
-      router.push('/knowledge-graph-optimus');
+      // Navigate to the standard knowledge graph visualization
+      router.push('/knowledge-graph');
     } catch (parseError) {
       console.error('Parse error:', parseError);
       toast.error('Failed to parse graph', {

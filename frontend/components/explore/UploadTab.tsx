@@ -126,10 +126,8 @@ export function UploadTab() {
           await idbRequestToPromise(store.put(graphData, NETWORK_STORAGE_KEYS.KNOWLEDGE_GRAPH));
           await transactionDone;
 
-          toast.success('Knowledge graph processed successfully');
-          
-          // Instantly transition window path viewport directly into workspace view
-          window.location.href = `/knowledge-graph?database=${encodeURIComponent(dbSessionName)}`;
+          toast.success('Knowledge graph uploaded successfully');
+          window.open('/knowledge-graph', '_blank');
           return;
         } catch (error) {
           toast.error(error instanceof Error ? error.message : 'Failed to parse graph');

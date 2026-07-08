@@ -23,6 +23,61 @@ interface KGPopupTableProps {
   onClose: () => void;
 }
 
+const HIDDEN_NODE_KEYS = new Set([
+  'x',
+  'y',
+  'ID',
+  'size',
+  'color',
+  'highlighted',
+  'hidden',
+  'type',
+  'zIndex',
+  'forceLabel',
+  'originalLabel',
+]);
+
+const HIDDEN_EDGE_KEYS = new Set([
+  'color',
+  'altColor',
+  'hidden',
+  'forceLabel',
+  'size',
+  'type',
+  'zIndex',
+  'curvature',
+  'undirected',
+  'parallelIndex',
+  'parallelMinIndex',
+  'parallelMaxIndex',
+]);
+
+const LABEL_OVERRIDES: Record<string, string> = {
+  nodeType: 'Node Type',
+  edgeType: 'Edge Type',
+  risk_factor: 'Risk Factor',
+  gene_observation: 'Gene Observation',
+  risk_observation: 'Risk Observation',
+  mirna_observation: 'miRNA Observation',
+};
+
+function hasDisplayValue(value: unknown): boolean {
+  if (value == null) return false;
+  if (typeof value === 'string') return value.trim() !== '' && value.trim().toUpperCase() !== 'NA';
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === 'object') return Object.keys(value as Record<string, unknown>).length > 0;
+  return true;
+}
+
+function formatLabel(key: string): string {
+  if (LABEL_OVERRIDES[key]) return LABEL_OVERRIDES[key];
+  return key
+    .replace(/_/g, ' ')
+    .replace(/([A-Z])/g, ' $1')
+    .trim()
+    .replace(/\b\w/g, char => char.toUpperCase());
+}
+
 export function KGPopupTable({ type, nodeData, edgeData, onClose }: KGPopupTableProps) {
   if (type === 'node' && nodeData) {
     const { id, attributes, connectedEdges } = nodeData;
@@ -52,26 +107,11 @@ export function KGPopupTable({ type, nodeData, edgeData, onClose }: KGPopupTable
 
                 {Object.entries(attributes)
                   .filter(
-                    ([key, value]) =>
-                      ![
-                        'x',
-                        'y',
-                        'ID',
-                        'size',
-                        'color',
-                        'highlighted',
-                        'hidden',
-                        'type',
-                        'zIndex',
-                        'forceLabel',
-                        'originalLabel',
-                      ].includes(key) && value !== undefined,
+                    ([key, value]) => !HIDDEN_NODE_KEYS.has(key) && hasDisplayValue(value),
                   )
                   .map(([key, value]) => (
                     <div key={key}>
-                      <h3 className='font-semibold text-gray-700 text-sm capitalize'>
-                        {key.replace(/([A-Z])/g, ' $1').trim()}
-                      </h3>
+                      <h3 className='font-semibold text-gray-700 text-sm'>{formatLabel(key)}</h3>
                       <p className='wrap-break-word text-gray-900 text-sm'>
                         {typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value)}
                       </p>
@@ -102,27 +142,11 @@ export function KGPopupTable({ type, nodeData, edgeData, onClose }: KGPopupTable
                         </div>
                         {Object.entries(edgeAttr)
                           .filter(
-                            ([key, val]) =>
-                              ![
-                                'color',
-                                'altColor',
-                                'hidden',
-                                'forceLabel',
-                                'size',
-                                'type',
-                                'zIndex',
-                                'curvature',
-                                'undirected',
-                                'parallelIndex',
-                                'parallelMinIndex',
-                                'parallelMaxIndex',
-                              ].includes(key) && val !== undefined,
+                            ([key, val]) => !HIDDEN_EDGE_KEYS.has(key) && hasDisplayValue(val),
                           )
                           .map(([key, value]) => (
                             <div key={key}>
-                              <span className='font-medium text-gray-600 capitalize'>
-                                {key.replace(/([A-Z])/g, ' $1').trim()}:
-                              </span>{' '}
+                              <span className='font-medium text-gray-600'>{formatLabel(key)}:</span>{' '}
                               <span className='text-gray-900'>
                                 {typeof value === 'object' ? JSON.stringify(value) : String(value)}
                               </span>
@@ -169,26 +193,11 @@ export function KGPopupTable({ type, nodeData, edgeData, onClose }: KGPopupTable
 
                 {Object.entries(sourceAttributes)
                   .filter(
-                    ([key, val]) =>
-                      ![
-                        'x',
-                        'y',
-                        'ID',
-                        'size',
-                        'color',
-                        'highlighted',
-                        'hidden',
-                        'type',
-                        'zIndex',
-                        'forceLabel',
-                        'originalLabel',
-                      ].includes(key) && val !== undefined,
+                    ([key, val]) => !HIDDEN_NODE_KEYS.has(key) && hasDisplayValue(val),
                   )
                   .map(([key, value]) => (
                     <div key={key}>
-                      <h3 className='font-semibold text-gray-700 text-sm capitalize'>
-                        {key.replace(/([A-Z])/g, ' $1').trim()}
-                      </h3>
+                      <h3 className='font-semibold text-gray-700 text-sm'>{formatLabel(key)}</h3>
                       <p className='wrap-break-word text-gray-900 text-sm'>
                         {typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value)}
                       </p>
@@ -208,27 +217,11 @@ export function KGPopupTable({ type, nodeData, edgeData, onClose }: KGPopupTable
 
                 {Object.entries(edgeAttributes)
                   .filter(
-                    ([key]) =>
-                      ![
-                        'color',
-                        'altColor',
-                        'hidden',
-                        'forceLabel',
-                        'size',
-                        'type',
-                        'zIndex',
-                        'curvature',
-                        'undirected',
-                        'parallelIndex',
-                        'parallelMinIndex',
-                        'parallelMaxIndex',
-                      ].includes(key),
+                    ([key, value]) => !HIDDEN_EDGE_KEYS.has(key) && hasDisplayValue(value),
                   )
                   .map(([key, value]) => (
                     <div key={key}>
-                      <h3 className='font-semibold text-gray-700 text-sm capitalize'>
-                        {key.replace(/([A-Z])/g, ' $1').trim()}
-                      </h3>
+                      <h3 className='font-semibold text-gray-700 text-sm'>{formatLabel(key)}</h3>
                       <p className='wrap-break-word text-gray-900 text-sm'>
                         {typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value)}
                       </p>
@@ -246,26 +239,11 @@ export function KGPopupTable({ type, nodeData, edgeData, onClose }: KGPopupTable
 
                 {Object.entries(targetAttributes)
                   .filter(
-                    ([key, val]) =>
-                      ![
-                        'x',
-                        'y',
-                        'ID',
-                        'size',
-                        'color',
-                        'highlighted',
-                        'hidden',
-                        'type',
-                        'zIndex',
-                        'forceLabel',
-                        'originalLabel',
-                      ].includes(key) && val !== undefined,
+                    ([key, val]) => !HIDDEN_NODE_KEYS.has(key) && hasDisplayValue(val),
                   )
                   .map(([key, value]) => (
                     <div key={key}>
-                      <h3 className='font-semibold text-gray-700 text-sm capitalize'>
-                        {key.replace(/([A-Z])/g, ' $1').trim()}
-                      </h3>
+                      <h3 className='font-semibold text-gray-700 text-sm'>{formatLabel(key)}</h3>
                       <p className='wrap-break-word text-gray-900 text-sm'>
                         {typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value)}
                       </p>

@@ -4,6 +4,7 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai';
 import { BookmarkIcon, CheckIcon, RefreshCcwIcon, CrownIcon } from 'lucide-react';
 import React from 'react';
+import { ZapIcon } from '@primer/octicons-react';
 import { toast } from 'sonner';
 import { LLM_MODELS } from '@/lib/data';
 import { useStore } from '@/lib/hooks';
