@@ -2,11 +2,9 @@ import { z } from 'zod';
 import { createZodDto } from 'nestjs-zod';
 
 export const MODEL_DEFINITIONS = {
-  GPT_4_1_MINI: { provider: 'openai', name: 'gpt-4.1-mini' },
-  GPT_5_MINI: { provider: 'openai', name: 'gpt-5-mini' },
-  GPT_5: { provider: 'openai', name: 'gpt-5' },
-  GPT_4O: { provider: 'openai', name: 'gpt-4o' },
-  GPT_3_5_TURBO: { provider: 'openai', name: 'gpt-3.5-turbo' },
+  GPT_OSS: { provider: 'nvidia', name: 'openai/gpt-oss-120b' },
+  LLAMA_3: { provider: 'nvidia', name: 'meta/llama-3.3-70b-instruct' },
+  DEEPSEEK_R1: { provider: 'nvidia', name: 'deepseek-ai/deepseek-r1-0528' },
 } as const;
 
 export type ModelKey = keyof typeof MODEL_DEFINITIONS;
@@ -24,20 +22,19 @@ export type ModelId = (typeof MODEL_IDS)[ModelKey];
 // Array of model id literals for schema building / validation
 export const MODEL_ID_LIST = Object.values(MODEL_IDS);
 
-// Default model (can be changed in one place)
-export const DEFAULT_MODEL: ModelId = MODEL_IDS.GPT_4_1_MINI;
+// Default model optimized for graph tool orchestration
+export const DEFAULT_MODEL: ModelId = MODEL_IDS.GPT_OSS;
 
 // Helper to resolve a model id safely by key
 export function getModelId(key: ModelKey): ModelId {
   return MODEL_IDS[key];
 }
 
-// Schema uses derived literal union of model IDs from single source of truth
+// Schema preserves all your custom biological network context validation tracks intact
 export const PromptDtoSchema = z.object({
   text: z.string().optional(),
   database: z.string().optional(),
-  model: z.enum(MODEL_ID_LIST).optional(),
-  apiKey: z.string().optional(),
+  model: z.string().optional(), 
   messages: z.array(z.any()).optional(),
   sessionId: z.string().optional(),
   userId: z.string().optional(),

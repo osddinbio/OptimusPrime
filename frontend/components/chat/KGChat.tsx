@@ -2,11 +2,9 @@
 
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai';
-import { BookmarkIcon, CheckIcon, RefreshCcwIcon, CrownIcon } from 'lucide-react';
+import { BookmarkIcon, CheckIcon, RefreshCcwIcon, ZapIcon } from 'lucide-react';
 import React from 'react';
-import { ZapIcon } from '@primer/octicons-react';
 import { toast } from 'sonner';
-import { LLM_MODELS } from '@/lib/data';
 import { useStore } from '@/lib/hooks';
 import { useKGStore } from '@/lib/hooks/use-kg-store';
 import type { KGUIMessage } from '@/lib/kg-chat-types';
@@ -29,13 +27,10 @@ import {
 import {
   ModelSelector,
   ModelSelectorContent,
-  ModelSelectorEmpty,
   ModelSelectorGroup,
-  ModelSelectorInput,
   ModelSelectorItem,
   ModelSelectorList,
   ModelSelectorLogo,
-  ModelSelectorLogoGroup,
   ModelSelectorName,
   ModelSelectorTrigger,
 } from '../ai-elements/model-selector';
@@ -48,7 +43,6 @@ import {
   PromptInputAttachment,
   PromptInputAttachments,
   PromptInputBody,
-  PromptInputButton,
   PromptInputFooter,
   type PromptInputMessage,
   PromptInputProvider,
@@ -56,19 +50,10 @@ import {
   PromptInputSubmit,
   PromptInputTextarea,
   PromptInputTools,
+  PromptInputButton,
 } from '../ai-elements/prompt-input';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '../ai-elements/reasoning';
 import { ActivityTimeline, ExecutionPlan, ToolDrawer } from './ResearchAssistant';
-import { Button } from '../ui/button';
-import { Input } from '../ui/input';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '../ui/dialog';
 
 type CheckpointType = {
   id: string;
@@ -89,13 +74,13 @@ export interface KGChatRenderProps {
   plan: string | null;
   planStatus: 'idle' | 'loading' | 'ready' | 'error';
   planError: string | null;
-  messages: ReturnType<typeof useChat>['messages'];
+  messages: KGUIMessage[];
   status: ReturnType<typeof useChat>['status'];
   checkpoints: CheckpointType[];
   handleSubmit: (message: PromptInputMessage) => Promise<void>;
   handleDeleteMessages: () => void;
   handleSubmitAction: () => void;
-  setModel: (model: (typeof LLM_MODELS)[number]['id']) => void;
+  setModel: (model: string) => void;
   regenerate: () => void;
   createCheckpoint: (messageIndex: number) => void;
   restoreToCheckpoint: (messageIndex: number) => void;
@@ -104,13 +89,13 @@ export interface KGChatRenderProps {
 }
 
 export function KGChat({ onChatOpen, children }: KGChatProps) {
-  const [model, setModel] = React.useState<(typeof LLM_MODELS)[number]['id']>(LLM_MODELS[0].id);
+  const [model, setModel] = React.useState<string>('nvidia:openai/gpt-oss-120b');
   const [isFastMode, setIsFastMode] = React.useState<boolean>(false);
   const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
-  const [apiDialogOpen, setApiDialogOpen] = React.useState(false);
-  const [apiKey, setApiKey] = React.useState('');
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
-  const [plan, setPlan] = React.useState<string | null>(null);
+  
+  // Converted global plan string state to an immutable index-mapped repository
+  const [plans, setPlans] = React.useState<Record<number, string>>({});
   const [planStatus, setPlanStatus] = React.useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [planError, setPlanError] = React.useState<string | null>(null);
   const planRequestId = React.useRef(0);
@@ -118,36 +103,34 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 
   const sessionId = React.useMemo(() => generateSessionId(), []);
 
-  // -----------------------------------------------------------
-  // NEW: Read dynamic database string from the browser URL params
-  // -----------------------------------------------------------
   const database = React.useMemo(() => {
     if (typeof window === 'undefined') return 'neo4j';
     const params = new URLSearchParams(window.location.search);
     return params.get('database') || 'neo4j';
   }, []);
 
-  // 1. Maintain an active, mutable reference to escape useChat's stale initialization closure
-  const isFastModeRef = React.useRef(isFastMode);
-  React.useEffect(() => {
-    isFastModeRef.current = isFastMode;
+  const currentApiUrl = React.useMemo(() => {
+    return `${envURL(process.env.NEXT_PUBLIC_LLM_BACKEND_URL)}/${
+      isFastMode ? 'kg-fast' : 'kg-chat'
+    }`;
   }, [isFastMode]);
 
-  // 2. Dynamic proxy transport routing layer intercepts hook calls on the fly
-  const dynamicTransport = React.useMemo(() => {
-    return new Proxy({}, {
-      get(target, prop) {
-        const currentApi = `${envURL(process.env.NEXT_PUBLIC_LLM_BACKEND_URL)}/${
-          isFastModeRef.current ? 'kg-fast' : 'kg-chat'
-        }`;
-        const instance = new DefaultChatTransport({ api: currentApi });
-        const value = Reflect.get(instance, prop);
-        return typeof value === 'function' ? value.bind(instance) : value;
-      }
-    }) as any;
-  }, []);
+  const resolvedModelPayload = 'nvidia:openai/gpt-oss-120b';
 
-  // 3. Sanitizes structural Markdown and double pipelines layout artifacts directly out of parsing paths
+  const chatTransport = React.useMemo(() => {
+    return new DefaultChatTransport({
+      api: currentApiUrl,
+    });
+  }, [currentApiUrl]);
+
+  // Derived compatible value ensures external children definitions remain type-safe
+  const latestPlan = React.useMemo(() => {
+    const indices = Object.keys(plans).map(Number);
+    if (!indices.length) return null;
+    const maxIndex = Math.max(...indices);
+    return plans[maxIndex] || null;
+  }, [plans]);
+
   const parseAnnotatedText = (text: string) => {
     const regex = /\[node:(.*?):(.*?)\]/g;
     const parts: Array<{ type: 'text'; value: string } | { type: 'node'; id: string; label: string }> = [];
@@ -157,9 +140,9 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 
     const sanitizeText = (val: string) => {
       return val
-        .replace(/\*\*/g, '')                  // Strip raw asterisks leakage
-        .replace(/\s*\|\s*\|\s*/g, '\n\n• ')   // Turn double pipes into stylized bullet segments
-        .replace(/\s*\|\s*/g, ' — ');           // Turn single pipes into inline layout breaks
+        .replace(/\*\*/g, '')                  
+        .replace(/\s*\|\s*\|\s*/g, '\n\n• ')   
+        .replace(/\s*\|\s*/g, ' — ');           
     };
 
     while ((match = regex.exec(text))) {
@@ -189,7 +172,6 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     return parts;
   };
 
-  // Fixed node canvas alignment using live rendering display data from your tool logic
   const focusNode = React.useCallback((nodeId: string) => {
     const sigma = useKGStore.getState().sigmaInstance;
     if (!sigma) return;
@@ -214,16 +196,16 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         { duration: 500 }
       );
     } else {
-      console.warn(`Node centering skipped: Display coordinates missing for node "${nodeId}".`, pos);
-      toast.error('Unable to center: Node display layout coordinates unavailable.');
+      console.warn(`Node centering skipped: Coordinates missing for "${nodeId}".`, pos);
+      toast.error('Unable to center: Layout coordinates unavailable.');
     }
 
     sigma.refresh();
   }, []);
 
-  const { messages, setMessages, sendMessage, status, regenerate, stop, clearError, addToolOutput } =
-    useChat<KGUIMessage>({
-      transport: dynamicTransport,
+  const { messages: rawMessages, setMessages, sendMessage, status, regenerate, stop, clearError, addToolOutput } =
+    useChat({
+      transport: chatTransport, 
       onError(error) {
         toast.error('Failed to fetch response from LLM', {
           cancel: { label: 'Close', onClick() {} },
@@ -232,7 +214,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
       },
       sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
       async onToolCall({ toolCall }) {
-        if (toolCall.dynamic || isFastModeRef.current) return;
+        if (toolCall.dynamic || isFastMode) return;
 
         const currentSigmaInstance = useKGStore.getState().sigmaInstance;
         const currentKgPropertyOptions = useKGStore.getState().kgPropertyOptions;
@@ -328,6 +310,8 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
       },
     });
 
+  const messages = rawMessages as KGUIMessage[];
+
   const createCheckpoint = React.useCallback((messageIndex: number) => {
     const checkpoint: CheckpointType = {
       id: `checkpoint-${Date.now()}-${messageIndex}`,
@@ -342,6 +326,18 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     (messageIndex: number) => {
       setMessages(messages.slice(0, messageIndex + 1));
       setCheckpoints((prev) => prev.filter((cp) => cp.messageIndex <= messageIndex));
+      
+      // Clean up index tracking records beyond active slice boundary
+      setPlans((prev) => {
+        const nextPlans = { ...prev };
+        Object.keys(nextPlans).forEach((key) => {
+          if (Number(key) > messageIndex + 1) {
+            delete nextPlans[Number(key)];
+          }
+        });
+        return nextPlans;
+      });
+
       toast.success('Checkpoint restored', {
         description: `Conversation restored to ${messageIndex + 1} messages`,
       });
@@ -349,14 +345,17 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     [messages, setMessages]
   );
 
-  // -----------------------------------------------------------
-  // UPDATED: Injected database string into PromptDto request payload
-  // -----------------------------------------------------------
+  // Added target index parameters down to write execution properties directly into map fields
   const fetchPlan = React.useCallback(
-    async (messageText: string | undefined, selectedNodeContext: { id: string; label: string }[], userId: string) => {
+    async (
+      messageText: string | undefined, 
+      selectedNodeContext: { id: string; label: string }[], 
+      userId: string,
+      currentMessages: any[],
+      targetAssistantIndex: number
+    ) => {
       const trimmedText = messageText?.trim();
       if (!trimmedText) {
-        setPlan(null);
         setPlanStatus('idle');
         setPlanError(null);
         return null;
@@ -366,7 +365,6 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
       planRequestId.current = requestId;
       setPlanStatus('loading');
       setPlanError(null);
-      setPlan(null);
 
       try {
         const response = await fetch(`${envURL(process.env.NEXT_PUBLIC_LLM_BACKEND_URL)}/kg-plan`, {
@@ -374,11 +372,12 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             text: trimmedText,
-            model,
-            database, // <-- Added parameter mapping for the planning pipeline
+            model: resolvedModelPayload, 
+            database, 
             sessionId,
             userId,
             selectedNodeContext,
+            messages: currentMessages, 
           }),
         });
 
@@ -392,31 +391,27 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         if (requestId !== planRequestId.current) return null;
 
         if (!nextPlan) {
-          setPlan(null);
           setPlanStatus('error');
           setPlanError('Plan unavailable.');
           return null;
         }
 
-        setPlan(nextPlan);
+        // Set plan into map matching exclusively the upcoming message position turn
+        setPlans((prev) => ({ ...prev, [targetAssistantIndex]: nextPlan }));
         setPlanStatus('ready');
         return nextPlan;
       } catch (error) {
         if (requestId !== planRequestId.current) return null;
 
         const errorText = error instanceof Error ? error.message : 'Failed to generate plan.';
-        setPlan(null);
         setPlanStatus('error');
         setPlanError(errorText);
         return null;
       }
     },
-    [model, sessionId, database] // <-- Added database inside callback hooks tracking layout
+    [resolvedModelPayload, sessionId, database] 
   );
 
-  // -----------------------------------------------------------
-  // UPDATED: Injected database string into useChat body variables
-  // -----------------------------------------------------------
   const handleSubmit = async (message: PromptInputMessage) => {
     const hasText = Boolean(message.text);
     const hasAttachments = Boolean(message.files?.length);
@@ -434,20 +429,22 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     
     const userId = getUserId();
     
+    // Snapshot upcoming assistant placement array index turn position
+    const targetAssistantIndex = messages.length + 1;
+
     const planText = isFastMode 
       ? null 
-      : await fetchPlan(message.text, selectedNodeContext, userId);
+      : await fetchPlan(message.text, selectedNodeContext, userId, messages, targetAssistantIndex);
 
     sendMessage(
       { text: message.text, files: message.files },
       {
         body: {
-          model,
+          model: resolvedModelPayload, 
           sessionId,
-          userId: getUserId(),
-          apiKey: apiKey || undefined,
+          userId,
           selectedNodeContext,
-          database, // <-- Added parameter mapping for standard/fast execution stream channels
+          database, 
           ...(planText ? { plan: planText } : {}),
         },
       }
@@ -457,6 +454,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   const handleDeleteMessages = () => {
     setMessages([]);
     setCheckpoints([]);
+    setPlans({});
     onChatOpen?.(false);
   };
 
@@ -498,10 +496,6 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                       'state' in part &&
                       'input' in part
                   );
-
-                  const isLatestAssistantMessage =
-                    message.role === 'assistant' &&
-                    messageIndex === messages.findLastIndex((m) => m.role === 'assistant');
 
                   return (
                     <React.Fragment>
@@ -588,8 +582,9 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 
                       {!isFastMode && message.role === 'assistant' && <ActivityTimeline toolParts={toolParts} />}
 
+                      {/* Explicit array mapping binds plan securely to each assistant message context turn */}
                       {!isFastMode && message.role === 'assistant' && (
-                        <ExecutionPlan plan={isLatestAssistantMessage ? plan : null} toolParts={toolParts} />
+                        <ExecutionPlan plan={plans[messageIndex] || null} toolParts={toolParts} />
                       )}
 
                       {!isFastMode && message.role === 'assistant' && <ToolDrawer toolParts={toolParts} />}
@@ -616,29 +611,8 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   );
 
   const renderPromptInput = () => {
-    const selectedModelData = LLM_MODELS.find((m) => m.id === model);
-
     return (
       <PromptInputProvider>
-        <Dialog open={apiDialogOpen} onOpenChange={setApiDialogOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>OpenAI API Key</DialogTitle>
-              <DialogDescription>
-                Please provide your OpenAI API key to use this model.
-              </DialogDescription>
-            </DialogHeader>
-            <Input 
-              type="password" 
-              placeholder="API Key (Optional)" 
-              value={apiKey} 
-              onChange={(e) => setApiKey(e.target.value)}
-            />
-            <DialogFooter>
-              <Button onClick={() => setApiDialogOpen(false)}>Save</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
         <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
           <PromptInputAttachments>
             {(attachment) => <PromptInputAttachment data={attachment} />}
@@ -656,7 +630,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
               </PromptInputActionMenu>
               <PromptInputSpeechButton textareaRef={textareaRef} />
               
-              <PromptInputButton
+              <button
                 type="button"
                 onClick={() => {
                   const nextState = !isFastMode;
@@ -668,63 +642,33 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                   });
                 }}
                 className={cn(
-                  'transition-colors duration-200',
+                  'inline-flex items-center justify-center rounded-md text-xs font-medium border h-7 px-2 gap-1 bg-white hover:bg-gray-50 text-gray-600 shadow-sm transition-colors duration-200 cursor-pointer select-none',
                   isFastMode && 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-700'
                 )}
               >
-                <ZapIcon className={cn('size-3.5 mr-1', isFastMode && 'fill-amber-500 text-amber-500 animate-pulse')} />
+                <ZapIcon className={cn('size-3.5', isFastMode && 'fill-amber-500 text-amber-500 animate-pulse')} />
                 <span>Fast Mode</span>
-              </PromptInputButton>
+              </button>
 
               <ModelSelector onOpenChange={setModelSelectorOpen} open={modelSelectorOpen}>
                 <ModelSelectorTrigger asChild>
                   <PromptInputButton>
-                    {selectedModelData?.chefSlug && <ModelSelectorLogo provider={selectedModelData.chefSlug} />}
-                    {selectedModelData && (
-                      <ModelSelectorName className="flex items-center gap-1.5">
-                        <span>{selectedModelData.name}</span>
-                        {selectedModelData.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
-                      </ModelSelectorName>
-                    )}
+                    <ModelSelectorLogo provider="nvidia" />
+                    <ModelSelectorName>GPT-OSS</ModelSelectorName>
                   </PromptInputButton>
                 </ModelSelectorTrigger>
                 <ModelSelectorContent>
-                  <ModelSelectorInput placeholder='Search models...' />
                   <ModelSelectorList>
-                    <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
-                    {['OpenAI', 'DeepSeek AI', 'Meta'].map((chef) => (
-                      <ModelSelectorGroup heading={chef} key={chef}>
-                        {LLM_MODELS.filter((m) => m.chef === chef).map((m) => (
-                          <ModelSelectorItem
-                            key={m.id}
-                            onSelect={() => {
-                              setModel(m.id);
-                              setModelSelectorOpen(false);
-                              setApiDialogOpen(true);
-                            }}
-                            value={m.id}
-                          >
-                            <ModelSelectorLogo provider={m.chefSlug} />
-                            <ModelSelectorName>
-                              <div className='flex items-center gap-1.5'>
-                                <span>{m.name}</span>
-                                {m.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
-                              </div>
-                            </ModelSelectorName>
-                            <ModelSelectorLogoGroup>
-                              {m.providers.map((provider) => (
-                                <ModelSelectorLogo key={provider} provider={provider} />
-                              ))}
-                            </ModelSelectorLogoGroup>
-                            {model === m.id ? (
-                              <CheckIcon className='ml-auto size-4' />
-                            ) : (
-                              <div className='ml-auto size-4' />
-                            )}
-                          </ModelSelectorItem>
-                        ))}
-                      </ModelSelectorGroup>
-                    ))}
+                    <ModelSelectorGroup heading="NVIDIA">
+                      <ModelSelectorItem 
+                        onSelect={() => setModelSelectorOpen(false)} 
+                        value="nvidia:openai/gpt-oss-120b"
+                      >
+                        <ModelSelectorLogo provider="nvidia" />
+                        <ModelSelectorName>GPT-OSS (120B)</ModelSelectorName>
+                        <CheckIcon className='ml-auto size-4' />
+                      </ModelSelectorItem>
+                    </ModelSelectorGroup>
                   </ModelSelectorList>
                 </ModelSelectorContent>
               </ModelSelector>
@@ -743,7 +687,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           model,
           isFastMode,
           setIsFastMode,
-          plan,
+          plan: latestPlan,
           planStatus,
           planError,
           messages,
