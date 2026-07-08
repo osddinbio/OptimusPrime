@@ -1,4 +1,4 @@
-import { KG_FAST_SYSTEM_PROMPT, KG_PLANNING_PROMPT, KG_SYSTEM_PROMPT } from './prompts';
+import { SYSTEM_PROMPT, KG_FAST_SYSTEM_PROMPT, KG_PLANNING_PROMPT, KG_SYSTEM_PROMPT } from './prompts';
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import neo4j, { Driver } from 'neo4j-driver';
@@ -38,7 +38,7 @@ import {
 } from '@langchain/core/messages';
 
 import { ChatOpenAI } from '@langchain/openai';
-import { ToolUniverseMcpService } from './tooluniverse-mcp.service';
+import { ModelProviderService } from './model-provider.service';
 
 @Injectable()
 export class LangGraphService implements OnModuleDestroy {
@@ -51,9 +51,9 @@ export class LangGraphService implements OnModuleDestroy {
 
   constructor(
     private configService: ConfigService,
-    private readonly toolUniverseMcpService: ToolUniverseMcpService,
+    private readonly modelProviderService: ModelProviderService,
   ) {
-    const openAiApiKey = this.configService.get<string>('OPENAI_API_KEY');
+    const nvidiaApiKey = this.configService.get<string>('NVIDIA_API_KEY');
     const tavilyApiKey = this.configService.get<string>('TAVILY_API_KEY');
 
     if (tavilyApiKey) {
@@ -62,8 +62,7 @@ export class LangGraphService implements OnModuleDestroy {
       });
     }
 
-    // Initialize the Neo4j Driver instance pool safely using config values
-    const neo4jUri = this.configService.get<string>('NEO4J_URI') || 'bolt://localhost:7687';
+    const neo4jUri = this.configService.get<string>('NEO4J_URI_chat') || 'bolt://localhost:7687';
     const neo4jUser = this.configService.get<string>('NEO4J_USER') || 'neo4j';
     const neo4jPassword = this.configService.get<string>('NEO4J_PASSWORD') || 'password';
     
@@ -73,10 +72,10 @@ export class LangGraphService implements OnModuleDestroy {
     );
 
     const providers: Record<string, OpenAICompatibleProvider> = {
-      openai: createOpenAICompatible({
-        name: 'openai',
-        apiKey: openAiApiKey,
-        baseURL: 'https://api.openai.com/v1',
+      nvidia: createOpenAICompatible({
+        name: 'nvidia',
+        apiKey: nvidiaApiKey,
+        baseURL: 'https://integrate.api.nvidia.com/v1',
       }),
     };
 
@@ -89,9 +88,6 @@ export class LangGraphService implements OnModuleDestroy {
     }
   }
 
-  /**
-   * Deep-converts Neo4j native 64-bit Integer representations back into standard JS numbers.
-   */
   private formatNeo4jData(obj: any): any {
     if (obj === null || obj === undefined) return obj;
     if (neo4j.isInt(obj)) return obj.toNumber();
@@ -108,42 +104,45 @@ export class LangGraphService implements OnModuleDestroy {
     return obj;
   }
 
-  // Core Prompts & Instructions
   private readonly NODE_ANNOTATION_INSTRUCTIONS = `
 IMPORTANT NODE ANNOTATION RULES:
-Whenever you mention important graph entities discovered from tools, annotate them using: [node:NODE_ID:LABEL]
+Whenever you mention any graph entities discovered from tools, annotate them using: [node:NODE_ID:LABEL]
 Examples: [node:gene_123:TP53], [node:disease_42:Breast Cancer]
 Rules: Only use IDs returned by tools. Never invent IDs.
 `;
 
-  private readonly SYSTEM_PROMPT = `
-Answer biomedical questions precisely. Return concise responses focusing on genes, pathways, and interactions.
-`;
-
+  private readonly SYSTEM_PROMPT = SYSTEM_PROMPT;
   private readonly KG_SYSTEM_PROMPT = KG_SYSTEM_PROMPT;
   private readonly KG_FAST_SYSTEM_PROMPT = KG_FAST_SYSTEM_PROMPT;
   private readonly KG_PLANNING_PROMPT = KG_PLANNING_PROMPT;
 
-  private toProviderModelName(modelId: `${string}:${string}`): string {
+  private toProviderModelName(modelId: string): string {
     const [, model] = modelId.split(':');
     return model || DEFAULT_MODEL.split(':')[1];
   }
 
-  private createLangChainModel(modelId: `openai:${string}`) {
-    return new ChatOpenAI({
-      model: this.toProviderModelName(modelId),
-      apiKey: this.configService.get<string>('OPENAI_API_KEY'),
-      configuration: {
-        baseURL: 'https://api.openai.com/v1',
-      },
-      temperature: 0.1,
-    });
+  /**
+   * Resolves and forces the model string primitive to a strict template literal type required by the registry
+   */
+  private resolveKgModel(model?: string): `nvidia:${string}` {
+    const target = model || DEFAULT_MODEL;
+    return (target.includes(':') ? target : `nvidia:${target}`) as `nvidia:${string}`;
   }
 
-  private resolveKgModel(model?: string | ModelId): `openai:${string}` {
-    return model?.startsWith('openai:')
-      ? (model as `openai:${string}`)
-      : (MODEL_IDS.GPT_4_1_MINI as `openai:${string}`);
+  private createLangChainModel(modelId: `nvidia:${string}`) {
+    const modelName = this.toProviderModelName(modelId);
+
+    const config: any = {
+      model: modelName,
+      apiKey: this.configService.get<string>('NVIDIA_API_KEY'),
+      configuration: {
+        baseURL: 'https://integrate.api.nvidia.com/v1',
+      },
+      temperature: 0.3,
+      maxTokens: 4096,
+    };
+
+    return new ChatOpenAI(config);
   }
 
   private normalizeMessageContent(content: unknown): string {
@@ -217,11 +216,13 @@ Answer biomedical questions precisely. Return concise responses focusing on gene
     return 'Plan unavailable.';
   }
 
+  // =========================================================
   // Generation Pipelines
+  // =========================================================
 
   public generateResponseStream(promptDto: PromptDto) {
     const request = promptDto as PromptDto & { model?: string; messages?: UIMessage[] };
-    const model = request.model || DEFAULT_MODEL;
+    const modelId = this.resolveKgModel(request.model);
 
     let systemPrompt = this.SYSTEM_PROMPT;
     if (request.diseaseName || request.networkStatistics) {
@@ -241,8 +242,9 @@ Answer biomedical questions precisely. Return concise responses focusing on gene
     }
 
     return streamText({
-      model: this.modelRegistry.languageModel(model),
-      messages: [{ role: 'system', content: systemPrompt }, ...convertToModelMessages(request.messages ?? [])],
+      model: this.modelRegistry.languageModel(modelId),
+      system: systemPrompt, 
+      messages: convertToModelMessages(request.messages ?? []),
       temperature: 0,
       topP: 0.7,
       maxOutputTokens: 4096,
@@ -251,7 +253,7 @@ Answer biomedical questions precisely. Return concise responses focusing on gene
 
   public generateKGFastResponseStream(promptDto: PromptDto) {
     const request = promptDto as PromptDto & { model?: string; messages?: UIMessage[] };
-    const modelId = request.model || DEFAULT_MODEL;
+    const modelId = this.resolveKgModel(request.model);
 
     const allKgTools = this.generateKGTools(promptDto);
     const fastModeTools: Record<string, any> = {};
@@ -267,30 +269,49 @@ ${this.formatSelectedNodeContext(promptDto)}
 
     return streamText({
       model: this.modelRegistry.languageModel(modelId),
-      messages: [{ role: 'system', content: systemPrompt }, ...convertToModelMessages(request.messages ?? [])],
+      system: systemPrompt, 
+      messages: convertToModelMessages(request.messages ?? []),
       tools: fastModeTools,
-      temperature: 0.1,
-      topP: 0.9,
+      temperature: 1,
+      topP:0.9,
       maxOutputTokens: 4096,
     });
   }
 
   public async generateKGPlan(promptDto: PromptDto): Promise<string> {
-    const request = promptDto as PromptDto & { model?: string };
-    const modelId = this.resolveKgModel(request.model); // Resolved cleanly to an openai: model type
-    const model = this.createLangChainModel(modelId);
-
-    const incomingMessages = this.toLangGraphMessages(promptDto);
-    const userText = (promptDto as any).text as string | undefined;
-    const messages = userText ? [new HumanMessage(userText), ...incomingMessages] : incomingMessages;
-
     try {
+      const request = promptDto as PromptDto & { model?: string };
+      const modelId = this.resolveKgModel(request.model);
+      const model = this.createLangChainModel(modelId);
+
+      const incomingMessages = this.toLangGraphMessages(promptDto);
+      const userText = (promptDto as any).text as string | undefined;
+      const messages = userText ? [new HumanMessage(userText), ...incomingMessages] : incomingMessages;
+
+      try {
+        const modelName = this.toProviderModelName(modelId);
+        console.log('[KG PLAN] Invoking LangChain model for planning', { modelId, modelName });
+      } catch (e) {
+        console.log('[KG PLAN] Invoking LangChain model for planning', { modelId });
+      }
+
       const response = await model.invoke([
         new SystemMessage(`${this.KG_PLANNING_PROMPT}\n${this.formatSelectedNodeContext(promptDto)}`),
         ...messages,
       ]);
       return this.normalizeResponse(response.content);
     } catch (error) {
+      try {
+        console.error('[KG PLAN] Model invocation failed', {
+          modelId: ((promptDto as any).model) ?? undefined,
+          error: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : undefined,
+        });
+      } catch (logErr) {
+        console.error('[KG PLAN] Error while logging invocation failure', logErr);
+      }
+
+      console.error('Graceful Fallback Active - KG Planner Error:', error);
       return `1. Inspect graph state\n2. Run graph tools\n3. Validate findings\n4. Synthesize response`;
     }
   }
@@ -302,13 +323,10 @@ ${this.formatSelectedNodeContext(promptDto)}
 
   public async generateKGChatStreamWithPlan(promptDto: PromptDto, plan: string) {
     const request = promptDto as PromptDto & { model?: string; messages?: UIMessage[] };
-    const modelId = this.resolveKgModel(request.model); // Safely resolved to standard OpenAi signature
+    const modelId = this.resolveKgModel(request.model); 
 
-    // Cleaned up merge conflict: Combined local and MCP tools safely into a single instance
-    const tools = {
-      ...this.generateKGTools(promptDto),
-      ...(await this.toolUniverseMcpService.getTools()),
-    };
+    // Destructure runCypherQuery out to explicitly deny the model access to raw Cypher executions
+    const { runCypherQuery, ...tools } = this.generateKGTools(promptDto);
 
     const systemPrompt = `
 ${this.KG_SYSTEM_PROMPT}
@@ -321,16 +339,16 @@ ${plan}
 
     return streamText({
       model: this.modelRegistry.languageModel(modelId),
-      messages: [{ role: 'system', content: systemPrompt }, ...convertToModelMessages(request.messages ?? [])],
-      tools,
+      system: systemPrompt, 
+      messages: convertToModelMessages(request.messages ?? []),
+      tools, 
       stopWhen: stepCountIs(5),
-      temperature: 0.1,
+      temperature: 0.6,
       topP: 0.9,
       maxOutputTokens: 4096,
     });
   }
 
-  // Built-in Graph Manipulation & Query Toolset
   public generateKGTools(promptDto: PromptDto) {
     const kgTools: Record<string, any> = {};
     const targetDatabase = (promptDto as any).database || 'neo4j';
@@ -381,68 +399,63 @@ ${plan}
       });
     }
 
-    // Fixed missing execution logic placeholders for analytical tools
     kgTools.searchNodes = tool({
-      description: 'Search nodes by label.',
+      description: 'Search for nodes by label using fuzzy matching. Only returns visible nodes.',
       inputSchema: z.object({
-        query: z.string(),
-        nodeType: z.string().optional(),
-        limit: z.string().optional().default('50'),
+        query: z.string().describe('Search query for node labels'),
+        nodeType: z.string().optional().describe('Filter by specific node type'),
+        limit: z.string().optional().default('50').describe('Maximum results to return (numeric string)'),
       }),
-      execute: async (args) => {
-        // Implement node search logic using this.neo4jDriver here
-        return { success: true, message: 'Node search placeholder output', args };
-      }
     });
 
-    kgTools.findSimplePaths = tool({
-      description: 'Find paths between nodes.',
+
+   kgTools.findSimplePaths = tool({
+      description:
+        'Find simple paths between two nodes using graphology-simple-path. Returns shortest paths first. Excludes paths through hidden nodes.',
       inputSchema: z.object({
-        sourceLabelOrId: z.string(),
-        targetLabelOrId: z.string(),
-        maxLength: z.string().optional().default('5'),
-        maxPaths: z.string().optional().default('100'),
+        sourceLabelOrId: z.string().describe('Source node label or ID'),
+        targetLabelOrId: z.string().describe('Target node label or ID'),
+        maxLength: z.string().optional().default('5').describe('Maximum path length (numeric string)'),
+        maxPaths: z.string().optional().default('100').describe('Maximum paths to find (numeric string)'),
       }),
-      execute: async (args) => {
-        return { success: true, message: 'Pathfinding placeholder output', args };
-      }
     });
 
-    kgTools.highlightNodes = tool({
-      description: 'Highlight graph nodes.',
+      kgTools.getNeighborhood = tool({
+      description: 'Get immediate neighbors of node(s). Excludes hidden neighbors.',
       inputSchema: z.object({
-        nodeLabelsOrIds: z.array(z.string()),
-        color: z.string().optional(),
+        nodeLabelsOrIds: z.array(z.string()).describe('Center node labels or IDs'),
+        hops: z.string().optional().default('1').describe('Number of hops (numeric string)'),
       }),
-      execute: async (args) => {
-        return { success: true, highlighted: args.nodeLabelsOrIds };
-      }
+    });
+  kgTools.highlightNodes = tool({
+      description: 'Highlight nodes and zoom camera to them.',
+      inputSchema: z.object({
+        nodeLabelsOrIds: z.array(z.string()).describe('Nodes to highlight'),
+        color: z
+          .string()
+          .optional()
+          .describe("Don't use this unless highlight color is specified by the user (hex or css name)"),
+      }),
     });
 
-    kgTools.computeCentrality = tool({
-      description: 'Compute graph centrality.',
+     kgTools.computeCentrality = tool({
+      description:
+        'Calculate centrality metrics (degree, betweenness, closeness, eigenvector). Only computes for visible nodes.',
       inputSchema: z.object({
-        metric: z.enum(['degree', 'betweenness', 'closeness', 'eigenvector']),
+        metric: z.enum(['degree', 'betweenness', 'closeness', 'eigenvector']).describe('Centrality metric to compute'),
+        nodeIds: z
+          .array(z.string())
+          .optional()
+          .describe('Specific nodes to compute (optional, computes all if omitted)'),
       }),
-      execute: async (args) => {
-        return { success: true, metric: args.metric, data: {} };
-      }
     });
 
-    kgTools.computeNetworkStatistics = tool({
-      description: 'Compute network statistics.',
+     kgTools.computeNetworkStatistics = tool({
+      description: 'Compute overall graph metrics. Only computes for visible nodes/edges.',
       inputSchema: z.object({}),
-      execute: async () => {
-        return { success: true, statistics: { density: 0.01, clusters: 1 } };
-      }
     });
+
 
     return kgTools;
-  }
-
-  public async testToolUniverseTools() {
-    const tools = await this.toolUniverseMcpService.getTools();
-    console.log('Available tools:', Object.keys(tools));
-    // Implementation remains identical but safe from type leakage
   }
 }

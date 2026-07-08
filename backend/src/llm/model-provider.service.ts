@@ -8,19 +8,19 @@ export type ReasoningLevel = 'low' | 'high';
 
 @Injectable()
 export class ModelProviderService {
-  private readonly modelRegistry?: ProviderRegistryProvider<{ openai: OpenAICompatibleProvider }, ':'>;
+  private readonly modelRegistry?: ProviderRegistryProvider<{ nvidia: OpenAICompatibleProvider }, ':'>;
 
   constructor(private readonly configService: ConfigService) {
-    const apiKey = this.configService.get<string>('OPENAI_API_KEY');
+    const apiKey = this.configService.get<string>('NVIDIA_API_KEY');
     if (!apiKey) {
       return;
     }
 
     this.modelRegistry = createProviderRegistry({
-      openai: createOpenAICompatible({
-        name: 'openai',
+      nvidia: createOpenAICompatible({
+        name: 'nvidia',
         apiKey,
-        baseURL: 'https://api.openai.com/v1',
+        baseURL: 'https://integrate.api.nvidia.com/v1',
       }),
     });
   }
@@ -33,9 +33,9 @@ export class ModelProviderService {
     return this.modelRegistry;
   }
 
-  resolveModel(model?: ModelId, reasoningLevel: ReasoningLevel = 'low'): `openai:${string}` {
-    if (model?.startsWith('openai:')) {
-      return model as `openai:${string}`;
+  resolveModel(model?: string, reasoningLevel: ReasoningLevel = 'low'): `nvidia:${string}` {
+    if (model?.startsWith('nvidia:')) {
+      return model as `nvidia:${string}`;
     }
 
     const configured = this.normalizeConfiguredModel(
@@ -46,8 +46,8 @@ export class ModelProviderService {
     }
 
     return reasoningLevel === 'high'
-      ? (`${MODEL_DEFINITIONS.GPT_5_MINI.provider}:${MODEL_DEFINITIONS.GPT_5_MINI.name}` as const)
-      : (`${MODEL_DEFINITIONS.GPT_4_1_MINI.provider}:${MODEL_DEFINITIONS.GPT_4_1_MINI.name}` as const);
+      ? (`${MODEL_DEFINITIONS.DEEPSEEK_R1.provider}:${MODEL_DEFINITIONS.DEEPSEEK_R1.name}` as const)
+      : (`${MODEL_DEFINITIONS.GPT_OSS.provider}:${MODEL_DEFINITIONS.GPT_OSS.name}` as const);
   }
 
   getConfiguredModels() {
@@ -63,7 +63,15 @@ export class ModelProviderService {
       return undefined;
     }
 
-    const normalized = raw.includes(':') ? raw : `openai:${raw}`;
-    return MODEL_ID_LIST.includes(normalized as ModelId) ? (normalized as `openai:${string}`) : undefined;
+    const normalized = raw.includes(':') ? raw : `nvidia:${raw}`;
+    return MODEL_ID_LIST.includes(normalized as ModelId) ? (normalized as `nvidia:${string}`) : undefined;
+  }
+
+  /**
+   * Detect if a model is a reasoning model that requires high completion allocations
+   */
+  isReasoningModel(modelId: string): boolean {
+    const modelName = modelId.includes(':') ? modelId.split(':')[1] : modelId;
+    return modelName.includes('gpt-oss') || modelName.includes('deepseek-r1');
   }
 }

@@ -18,7 +18,6 @@ import { tavily } from '@tavily/core';
 import {
   buildExploreBiomedicalAnswerPrompt,
   buildExploreBiomedicalRecoveryExtractionPrompt,
-  buildKnowledgeGraphChatSystemPrompt,
   EXPLORE_BIOMEDICAL_ANSWER_SYSTEM_PROMPT,
   EXPLORE_BIOMEDICAL_RECOVERY_EXTRACTION_SYSTEM_PROMPT,
   GENERAL_BIOMEDICAL_CHAT_SYSTEM_PROMPT,
@@ -30,13 +29,11 @@ import {
   type BiomedicalExtraction,
 } from '@/graph-agent/biomedical-answer.contract';
 
-
 type ExploreChatDataParts = {
   biomedicalAnswer: BiomedicalAnswer;
 };
 
 type ExploreChatUIMessage = UIMessage<never, ExploreChatDataParts>;
-
 
 @Injectable()
 export class LlmService {
@@ -46,8 +43,8 @@ export class LlmService {
     private configService: ConfigService,
     private readonly modelProviderService: ModelProviderService,
   ) {
-    if (!this.configService.get<string>('OPENAI_API_KEY')) {
-      throw new Error('OPENAI_API_KEY is not configured in environment variables');
+    if (!this.configService.get<string>('NVIDIA_API_KEY')) {
+      throw new Error('NVIDIA_API_KEY is not configured in environment variables');
     }
 
     // Initialize Tavily for web search (optional)
@@ -57,13 +54,13 @@ export class LlmService {
     }
   }
   
-//prompts system and planning agent
+  // Prompts system and planning agent
   private readonly SYSTEM_PROMPT = `Answer the following biomedical question in a very specific manner:
-	1. Content Requirements:
-	- Provide only the names of the genes, pathways, or gene-protein interactions when the question specifically asks for them.
-	- Include small explanations only unless explicitly requested in the query.
-	- Highlight only the main keywords, genes, pathways, or their interactions when asked.
-	
+  1. Content Requirements:
+  - Provide only the names of the genes, pathways, or gene-protein interactions when the question specifically asks for them.
+  - Include small explanations only unless explicitly requested in the query.
+  - Highlight only the main keywords, genes, pathways, or their interactions when asked.
+  
 Please strictly follow these guidelines in your responses.`;
 
   private readonly KG_SYSTEM_PROMPT = `You are an expert Knowledge Graph Analyst for TBEP (Target & Biomarker Exploration Portal).
@@ -96,9 +93,10 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
 
   generateResponseStream(promptDto: PromptDto) {
     const model = this.modelProviderService.resolveModel(promptDto.model, 'high');
+    const isReasoning = this.modelProviderService.isReasoningModel(model);
     const modelRegistry = this.modelProviderService.getRegistry();
     if (!modelRegistry) {
-      throw new Error('OpenAI model registry is unavailable');
+      throw new Error('Model registry is unavailable');
     }
 
     // Build system prompt with network context if available
@@ -133,25 +131,25 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     }
 
     // Convert messages to AI SDK format
-    const messages: ModelMessage[] = [
-      { role: 'system', content: systemPrompt },
-      ...convertToModelMessages((promptDto.messages as UIMessage[]) ?? []),
-    ];
+    const messages = convertToModelMessages((promptDto.messages as UIMessage[]) ?? []);
 
-    // Note: Langfuse tracing handled by experimental_telemetry + controller's observe() wrapper
-    return streamText({
+    const options: any = {
       model: modelRegistry.languageModel(model),
+      system: systemPrompt, // Extracted to top-level property option
       messages,
-      temperature: 0,
-      topP: 0.7,
-      maxOutputTokens: 4096,
-      // Enable Vercel AI SDK telemetry for automatic tracing
       experimental_telemetry: {
         isEnabled: true,
         functionId: 'llm-generate-response',
       },
-      // Note: Telemetry handled automatically by experimental_telemetry
-    });
+    };
+
+    if (!isReasoning) {
+      options.temperature = 0;
+      options.topP = 0.7;
+      options.maxOutputTokens = 4096;
+    }
+
+    return streamText(options);
   }
 
   /**
@@ -160,9 +158,10 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
    */
   generateKGChatStream(promptDto: PromptDto) {
     const modelId = this.modelProviderService.resolveModel(promptDto.model, 'low');
+    const isReasoning = this.modelProviderService.isReasoningModel(modelId);
     const modelRegistry = this.modelProviderService.getRegistry();
     if (!modelRegistry) {
-      throw new Error('OpenAI model registry is unavailable');
+      throw new Error('Model registry is unavailable');
     }
 
     // Generate tools (backend-side)
@@ -181,27 +180,27 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     console.log(systemPrompt);
 
     // Convert messages to AI SDK format
-    const messages: ModelMessage[] = [
-      { role: 'system', content: systemPrompt },
-      ...convertToModelMessages((promptDto.messages as UIMessage[]) ?? []),
-    ];
+    const messages = convertToModelMessages((promptDto.messages as UIMessage[]) ?? []);
 
-    // Note: Langfuse tracing handled by experimental_telemetry + controller's observe() wrapper
-    return streamText({
+    const options: any = {
       model: modelRegistry.languageModel(modelId),
+      system: systemPrompt, // Extracted to top-level property option
       messages,
       tools,
-      // Use stopWhen instead of maxSteps (AI SDK 5.0)
-      stopWhen: stepCountIs(5), // Stop at step 10 if tools were called
-      temperature: 0.1, // Low temperature for factual, deterministic tool usage
-      topP: 0.9,
-      maxOutputTokens: 4096,
-      // Enable Vercel AI SDK telemetry for automatic tracing
+      stopWhen: stepCountIs(5), 
       experimental_telemetry: {
         isEnabled: true,
         functionId: 'kg-chat-tool-calling',
       },
-    });
+    };
+
+    if (!isReasoning) {
+      options.temperature = 0.1; 
+      options.topP = 0.9;
+      options.maxOutputTokens = 4096;
+    }
+
+    return streamText(options);
   }
 
   /**
@@ -212,9 +211,6 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
   public generateKGTools() {
     const kgTools: Record<string, any> = {};
 
-    // ========================================================================
-    // BACKEND TOOL: Tavily Web Search
-    // ========================================================================
     if (this.tavilyClient) {
       kgTools.searchBiomedicalContext = tool({
         description:
@@ -268,10 +264,6 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
         },
       });
     }
-
-    // ========================================================================
-    // FRONTEND TOOLS: Metadata only (execution happens client-side)
-    // ========================================================================
 
     // Graph Query Tools (8 tools)
     kgTools.searchNodes = tool({
@@ -518,9 +510,10 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
 
   generateExploreResponseStream(promptDto: PromptDto) {
     const model = this.resolveExploreModel(promptDto.model as ModelId | undefined);
+    const isReasoning = this.modelProviderService.isReasoningModel(model);
     const modelRegistry = this.modelProviderService.getRegistry();
     if (!modelRegistry) {
-      throw new Error('OpenAI model registry is unavailable');
+      throw new Error('Model registry is unavailable');
     }
     const messages = (promptDto.messages as UIMessage[]) ?? [];
     const query = this.extractLatestUserText(messages);
@@ -539,18 +532,23 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
           return;
         }
 
-        const fallback = streamText({
+        const fallbackOptions: any = {
           model: modelRegistry.languageModel(model),
-          system: GENERAL_BIOMEDICAL_CHAT_SYSTEM_PROMPT,
+          system: GENERAL_BIOMEDICAL_CHAT_SYSTEM_PROMPT, // System instruction extraction
           messages: convertToModelMessages(messages),
-          temperature: 0,
-          topP: 0.7,
-          maxOutputTokens: 4096,
           experimental_telemetry: {
             isEnabled: true,
             functionId: 'llm-generate-explore-response-fallback',
           },
-        });
+        };
+
+        if (!isReasoning) {
+          fallbackOptions.temperature = 0;
+          fallbackOptions.topP = 0.7;
+          fallbackOptions.maxOutputTokens = 4096;
+        }
+
+        const fallback = streamText(fallbackOptions);
         writer.merge(fallback.toUIMessageStream<ExploreChatUIMessage>());
       },
       onError: (error) => (error instanceof Error ? error.message : 'Explore chat request failed'),
@@ -560,22 +558,28 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
   private async generateExploreBiomedicalAnswer(
     query: string,
     messages: UIMessage[],
-    model: `openai:${string}`,
+    model: `nvidia:${string}`, 
   ) {
     try {
       const draftAnswer = this.extractLatestAssistantText(messages);
-      const { object } = await generateObject({
+      const isReasoning = this.modelProviderService.isReasoningModel(model);
+      const generateObjectOptions: any = {
         model: this.modelProviderService.getRegistry()!.languageModel(model),
         schema: BiomedicalAnswerSchema,
         system: EXPLORE_BIOMEDICAL_ANSWER_SYSTEM_PROMPT,
         prompt: buildExploreBiomedicalAnswerPrompt(query, draftAnswer),
-        temperature: 0,
-        maxOutputTokens: 1800,
         experimental_telemetry: {
           isEnabled: true,
           functionId: 'llm-generate-explore-biomedical-answer',
         },
-      });
+      };
+
+      if (!isReasoning) {
+        generateObjectOptions.temperature = 0;
+        generateObjectOptions.maxOutputTokens = 1800;
+      }
+
+      const { object } = await generateObject(generateObjectOptions) as { object: BiomedicalAnswer };
       if (this.hasSufficientBiomedicalExtraction(object.answer, object)) {
         return object;
       }
@@ -601,28 +605,34 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
   private async recoverBiomedicalExtraction(
     query: string,
     answer: string,
-    model: `openai:${string}`,
+    model: `nvidia:${string}`, 
   ): Promise<BiomedicalExtraction | undefined> {
     try {
-      const { object } = await generateObject({
+      const isReasoning = this.modelProviderService.isReasoningModel(model);
+      const generateObjectOptions: any = {
         model: this.modelProviderService.getRegistry()!.languageModel(model),
         schema: BiomedicalExtractionSchema,
         system: EXPLORE_BIOMEDICAL_RECOVERY_EXTRACTION_SYSTEM_PROMPT,
         prompt: buildExploreBiomedicalRecoveryExtractionPrompt(query, answer),
-        temperature: 0,
-        maxOutputTokens: 1400,
         experimental_telemetry: {
           isEnabled: true,
           functionId: 'llm-recover-explore-biomedical-extraction',
         },
-      });
+      };
+
+      if (!isReasoning) {
+        generateObjectOptions.temperature = 0;
+        generateObjectOptions.maxOutputTokens = 1400;
+      }
+
+      const { object } = await generateObject(generateObjectOptions) as { object: BiomedicalExtraction };
       return object;
     } catch {
       return undefined;
     }
   }
 
-  private resolveExploreModel(model?: ModelId): `openai:${string}` {
+  private resolveExploreModel(model?: ModelId): `nvidia:${string}` { 
     return this.modelProviderService.resolveModel(model, 'high');
   }
 
