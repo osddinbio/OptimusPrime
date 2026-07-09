@@ -10,7 +10,7 @@ import { useKGStore } from '@/lib/hooks/use-kg-store';
 import type { KGUIMessage } from '@/lib/kg-chat-types';
 import { buildNodeSearchIndex, buildPropertySearchIndex, KG_TOOLS, type ToolContext } from '@/lib/kg-tools';
 import { generateSessionId, getUserId } from '@/lib/langfuse-tracking';
-import { cn, envURL } from '@/lib/utils';
+import { cn, llmApiBaseURL } from '@/lib/utils';
 import { Checkpoint, CheckpointIcon, CheckpointTrigger } from '../ai-elements/checkpoint';
 import { Conversation, ConversationContent, ConversationScrollButton } from '../ai-elements/conversation';
 import {
@@ -110,7 +110,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   }, []);
 
   const currentApiUrl = React.useMemo(() => {
-    return `${envURL(process.env.NEXT_PUBLIC_LLM_BACKEND_URL)}/${
+    return `${llmApiBaseURL()}/${
       isFastMode ? 'kg-fast' : 'kg-chat'
     }`;
   }, [isFastMode]);
@@ -397,7 +397,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
       setPlanError(null);
 
       try {
-        const response = await fetch(`${envURL(process.env.NEXT_PUBLIC_LLM_BACKEND_URL)}/kg-plan`, {
+        const response = await fetch(`${llmApiBaseURL()}/kg-plan`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

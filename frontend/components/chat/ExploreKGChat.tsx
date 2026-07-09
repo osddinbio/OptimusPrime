@@ -27,7 +27,7 @@ import type {
 import { LLM_MODELS } from '@/lib/data';
 import { generateSessionId, getUserId } from '@/lib/langfuse-tracking';
 import { clearPersistedKnowledgeGraph, persistKnowledgeGraphPayload, type SerializedGraphPayload } from '@/lib/optimuskg';
-import { cn, envURL } from '@/lib/utils';
+import { cn, envURL, llmApiBaseURL } from '@/lib/utils';
 import { Checkpoint, CheckpointIcon, CheckpointTrigger } from '../ai-elements/checkpoint';
 import { Conversation, ConversationContent, ConversationScrollButton } from '../ai-elements/conversation';
 import {
@@ -283,7 +283,7 @@ function graphAgentApiBaseUrl() {
     return envURL(backendBase);
   }
 
-  const llmBase = envURL(process.env.NEXT_PUBLIC_LLM_BACKEND_URL);
+  const llmBase = llmApiBaseURL();
   return llmBase.replace(/\/llm$/, '');
 }
 
@@ -404,7 +404,7 @@ export function ExploreKGChat() {
 
   const { messages, setMessages, sendMessage, status, regenerate, stop, clearError } = useChat<ExploreChatMessage>({
     transport: new DefaultChatTransport({
-      api: `${envURL(process.env.NEXT_PUBLIC_LLM_BACKEND_URL)}/explore-chat`,
+      api: `${llmApiBaseURL()}/explore-chat`,
     }),
     onError(error) {
       toast.error('Failed to fetch response from LLM', {

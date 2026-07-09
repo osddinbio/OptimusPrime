@@ -32,7 +32,7 @@ import {
   highlightOptimusPath,
   previewOptimusNode,
 } from '@/lib/optimuskg';
-import { cn, envURL } from '@/lib/utils';
+import { cn, envURL, llmApiBaseURL } from '@/lib/utils';
 import { Checkpoint, CheckpointIcon, CheckpointTrigger } from '../ai-elements/checkpoint';
 import { Conversation, ConversationContent, ConversationScrollButton } from '../ai-elements/conversation';
 import {
@@ -166,7 +166,7 @@ function graphAgentApiBaseUrl() {
     return envURL(backendBase);
   }
 
-  const llmBase = envURL(process.env.NEXT_PUBLIC_LLM_BACKEND_URL);
+  const llmBase = llmApiBaseURL();
   return llmBase.replace(/\/llm$/, '');
 }
 

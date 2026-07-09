@@ -7,7 +7,7 @@ import React from 'react';
 import { toast } from 'sonner';
 import { LLM_MODELS } from '@/lib/data';
 import { generateSessionId, getUserId } from '@/lib/langfuse-tracking';
-import { cn, envURL } from '@/lib/utils';
+import { cn, llmApiBaseURL } from '@/lib/utils';
 import { Input } from '../ui/input';
 import { Button } from '../ui/button';
 import {
@@ -112,7 +112,7 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
 
   const { messages, setMessages, sendMessage, status, regenerate, stop, clearError } = useChat({
     transport: new DefaultChatTransport({
-      api: `${envURL(process.env.NEXT_PUBLIC_LLM_BACKEND_URL)}/chat`,
+      api: `${llmApiBaseURL()}/chat`,
     }),
     onError(error) {
       toast.error('Failed to fetch response from LLM', {

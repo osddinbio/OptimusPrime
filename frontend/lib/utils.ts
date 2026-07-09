@@ -124,6 +124,21 @@ export function envURL(env?: string) {
   return (env || 'https://tbep.missouri.edu').replace(/\/$/, '');
 }
 
+export function llmApiBaseURL() {
+  const configured = process.env.NEXT_PUBLIC_LLM_BACKEND_URL?.trim();
+  if (configured) {
+    return envURL(configured);
+  }
+
+  if (typeof window !== 'undefined') {
+    const fallback = `${window.location.origin}/llm`;
+    console.warn('NEXT_PUBLIC_LLM_BACKEND_URL is not set. Falling back to same-origin LLM base URL:', fallback);
+    return fallback;
+  }
+
+  return '/llm';
+}
+
 export function initRadioOptions() {
   return {
     DEG: [],

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createOpenAICompatible, type OpenAICompatibleProvider } from '@ai-sdk/openai-compatible';
 import { createProviderRegistry, type ProviderRegistryProvider } from 'ai';
@@ -8,19 +8,35 @@ export type ReasoningLevel = 'low' | 'high';
 
 @Injectable()
 export class ModelProviderService {
+  private readonly logger = new Logger(ModelProviderService.name);
+  private readonly llmHttpDebug: boolean;
+  private readonly nvidiaBaseUrl: string;
+  private readonly openaiBaseUrl: string;
   private readonly modelRegistry?: ProviderRegistryProvider<{ nvidia: OpenAICompatibleProvider }, ':'>;
 
   constructor(private readonly configService: ConfigService) {
+    this.llmHttpDebug = /^(1|true|yes|on)$/i.test(this.configService.get<string>('LLM_HTTP_DEBUG') ?? '');
+    this.nvidiaBaseUrl = this.normalizeBaseUrl(
+      this.configService.get<string>('NVIDIA_BASE_URL') || 'https://integrate.api.nvidia.com/v1',
+    );
+    this.openaiBaseUrl = this.normalizeBaseUrl(
+      this.configService.get<string>('OPENAI_BASE_URL') || 'https://api.openai.com/v1',
+    );
+
     const apiKey = this.configService.get<string>('NVIDIA_API_KEY');
     if (!apiKey) {
+      this.logger.warn('NVIDIA_API_KEY is not configured. NVIDIA provider registry was not created.');
       return;
     }
+
+    this.logProviderBootstrap('nvidia', this.nvidiaBaseUrl, apiKey);
 
     this.modelRegistry = createProviderRegistry({
       nvidia: createOpenAICompatible({
         name: 'nvidia',
         apiKey,
-        baseURL: 'https://integrate.api.nvidia.com/v1',
+        baseURL: this.nvidiaBaseUrl,
+        fetch: this.createLoggedFetch('nvidia'),
       }),
     });
   }
@@ -31,11 +47,13 @@ export class ModelProviderService {
 
   getRegistry(customApiKey?: string) {
     if (customApiKey) {
+      this.logProviderBootstrap('openai', this.openaiBaseUrl, customApiKey);
       return createProviderRegistry({
         openai: createOpenAICompatible({
           name: 'openai',
           apiKey: customApiKey,
-          baseURL: 'https://api.openai.com/v1',
+          baseURL: this.openaiBaseUrl,
+          fetch: this.createLoggedFetch('openai'),
         }),
       });
     }
@@ -82,5 +100,95 @@ export class ModelProviderService {
   isReasoningModel(modelId: string): boolean {
     const modelName = modelId.includes(':') ? modelId.split(':')[1] : modelId;
     return modelName.includes('gpt-oss') || modelName.includes('deepseek-r1');
+  }
+
+  private normalizeBaseUrl(url: string) {
+    return url.replace(/\/$/, '');
+  }
+
+  private logProviderBootstrap(provider: 'nvidia' | 'openai', baseURL: string, apiKey: string) {
+    this.logger.log(
+      `${provider} provider configured ${JSON.stringify({
+        provider,
+        baseURL,
+        apiKeyPresent: Boolean(apiKey),
+        apiKeyPreview: this.maskApiKey(apiKey),
+        httpProxy: this.configService.get<string>('HTTP_PROXY') || process.env.HTTP_PROXY || null,
+        httpsProxy: this.configService.get<string>('HTTPS_PROXY') || process.env.HTTPS_PROXY || null,
+        noProxy: this.configService.get<string>('NO_PROXY') || process.env.NO_PROXY || null,
+        llmHttpDebug: this.llmHttpDebug,
+      })}`,
+    );
+  }
+
+  private createLoggedFetch(provider: 'nvidia' | 'openai'): typeof fetch {
+    return async (input, init) => {
+      const method = init?.method || 'GET';
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = new Headers(init?.headers ?? (typeof input === 'object' && 'headers' in input ? input.headers : undefined));
+      const authorization = headers.get('authorization');
+
+      if (this.llmHttpDebug) {
+        this.logger.log(
+          `${provider} request ${JSON.stringify({
+            provider,
+            method,
+            url,
+            authorization: authorization ? this.maskAuthorization(authorization) : null,
+            contentType: headers.get('content-type'),
+            httpProxy: this.configService.get<string>('HTTP_PROXY') || process.env.HTTP_PROXY || null,
+            httpsProxy: this.configService.get<string>('HTTPS_PROXY') || process.env.HTTPS_PROXY || null,
+            noProxy: this.configService.get<string>('NO_PROXY') || process.env.NO_PROXY || null,
+          })}`,
+        );
+      }
+
+      const response = await fetch(input, init);
+      const contentType = response.headers.get('content-type');
+      const location = response.headers.get('location');
+      const shouldLogBody = this.llmHttpDebug || !response.ok || !contentType?.toLowerCase().includes('application/json');
+
+      if (shouldLogBody) {
+        let preview: string | null = null;
+        try {
+          preview = (await response.clone().text()).slice(0, 500);
+        } catch (error) {
+          preview = `<<failed to read response preview: ${error instanceof Error ? error.message : String(error)}>>`;
+        }
+
+        this.logger.warn(
+          `${provider} response ${JSON.stringify({
+            provider,
+            method,
+            url,
+            status: response.status,
+            statusText: response.statusText,
+            contentType,
+            location,
+            headers: Object.fromEntries(response.headers.entries()),
+            bodyPreview: preview,
+          })}`,
+        );
+      }
+
+      return response;
+    };
+  }
+
+  private maskAuthorization(value: string) {
+    const [scheme, token] = value.split(/\s+/, 2);
+    return `${scheme || 'Bearer'} ${this.maskApiKey(token || '')}`;
+  }
+
+  private maskApiKey(value: string) {
+    if (!value) {
+      return '';
+    }
+
+    if (value.length <= 8) {
+      return `${value.slice(0, 2)}***`;
+    }
+
+    return `${value.slice(0, 4)}***${value.slice(-4)}`;
   }
 }
