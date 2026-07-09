@@ -23,6 +23,7 @@ import type { ToolContext } from '@/lib/kg-tools';
 import { buildNodeSearchIndex, buildPropertySearchIndex, KG_TOOLS } from '@/lib/kg-tools';
 import { envURL, genePropertyCategoryEnumToString, selectedRadioStringToEnum } from '@/lib/utils';
 import { MouseControlMessage } from '../app';
+import { ActivityTimeline } from '../chat/ResearchAssistant';
 import { DiseaseMapCombobox } from '../DiseaseMapCombobox';
 import { NodeColor } from '../left-panel/NodeColor';
 import { NodeSize } from '../left-panel/NodeSize';
@@ -43,6 +44,7 @@ import { NodeSizeSelector } from './NodeSizeSelector';
  */
 export function KGLeftSideBar() {
   const sigmaInstance = useKGStore(state => state.sigmaInstance);
+  const chatToolParts = useKGStore(state => state.chatToolParts);
   // Read from useStore for Gene compatibility (NodeColor/NodeSize set these in useStore)
   const selectedRadioNodeSize = useStore(state => state.selectedRadioNodeSize);
   const selectedRadioNodeColor = useStore(state => state.selectedRadioNodeColor);
@@ -494,6 +496,7 @@ export function KGLeftSideBar() {
       {/* Common controls */}
       <div className='mb-2 flex flex-col space-y-2'>
         <NodeSearch />
+        <ActivityTimeline toolParts={chatToolParts} />
         <KGFileSheet />
       </div>
 

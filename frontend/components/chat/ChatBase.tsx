@@ -111,6 +111,87 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
   // Generate unique IDs for Langfuse session tracking
   const sessionId = React.useMemo(() => generateSessionId(), []);
 
+  const parseAnnotatedText = React.useCallback((text: string) => {
+    const regex = /\[node:(.*?):(.*?)\]/g;
+    const parts: Array<{ type: 'text'; value: string } | { type: 'node'; id: string; label: string }> = [];
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+
+    const sanitizeText = (value: string) =>
+      value
+        .replace(/\*\*/g, '')
+        .replace(/\s*\|\s*\|\s*/g, '\n\n- ')
+        .replace(/\s*\|\s*/g, ' - ');
+
+    while ((match = regex.exec(text))) {
+      if (match.index > lastIndex) {
+        parts.push({
+          type: 'text',
+          value: sanitizeText(text.slice(lastIndex, match.index)),
+        });
+      }
+
+      parts.push({
+        type: 'node',
+        id: match[1],
+        label: match[2],
+      });
+
+      lastIndex = regex.lastIndex;
+    }
+
+    if (lastIndex < text.length) {
+      parts.push({
+        type: 'text',
+        value: sanitizeText(text.slice(lastIndex)),
+      });
+    }
+
+    return parts;
+  }, []);
+
+  const focusNode = React.useCallback((rawNodeId: string, fallbackLabel?: string) => {
+    const { sigmaInstance, geneNameToID } = useStore.getState();
+    if (!sigmaInstance) {
+      toast.error('Graph not loaded');
+      return;
+    }
+
+    const graph = sigmaInstance.getGraph();
+    const resolvedNodeId = graph.hasNode(rawNodeId)
+      ? rawNodeId
+      : geneNameToID.get(rawNodeId.toUpperCase()) || (fallbackLabel ? geneNameToID.get(fallbackLabel.toUpperCase()) : undefined);
+
+    if (!resolvedNodeId || !graph.hasNode(resolvedNodeId)) {
+      toast.error('Node not found in the current network');
+      return;
+    }
+
+    graph.updateNodeAttributes(resolvedNodeId, (attrs) => ({
+      ...attrs,
+      highlighted: true,
+      type: 'highlight',
+      zIndex: 100,
+    }));
+
+    useStore.setState({
+      selectedNodes: [
+        {
+          Gene_Name: (graph.getNodeAttribute(resolvedNodeId, 'label') as string) || fallbackLabel || resolvedNodeId,
+          ID: resolvedNodeId,
+          Description: (graph.getNodeAttribute(resolvedNodeId, 'description') as string) || '',
+        },
+      ],
+    });
+
+    const pos = sigmaInstance.getNodeDisplayData(resolvedNodeId);
+    if (pos && typeof pos.x === 'number' && typeof pos.y === 'number') {
+      sigmaInstance.getCamera().animate({ x: pos.x, y: pos.y, ratio: 0.5 }, { duration: 500 });
+    }
+
+    sigmaInstance.refresh();
+  }, []);
+
   const { messages, setMessages, sendMessage, status, regenerate, stop, clearError } = useChat({
     transport: new DefaultChatTransport({
       api: `${envURL(process.env.NEXT_PUBLIC_LLM_BACKEND_URL)}/chat`,
@@ -225,13 +306,38 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
                 {message.parts.map((part, i) => {
                   switch (part.type) {
                     case 'text':
+                      {
+                        const parsed = parseAnnotatedText(part.text);
+
                       return (
                         <React.Fragment key={`${message.id}-${i}`}>
                           <Message from={message.role}>
-                            <MessageContent className='shadow-md'>
-                              <MessageResponse isAnimating={status === 'submitted' && message.role === 'assistant'}>
-                                {part.text}
-                              </MessageResponse>
+                            <MessageContent className='!bg-transparent !text-gray-900 shadow-none'>
+                              <div className='inline-block w-full text-base leading-relaxed whitespace-pre-wrap'>
+                                {parsed.map((segment, segmentIndex) => {
+                                  if (segment.type === 'text') {
+                                    return (
+                                      <MessageResponse
+                                        key={`${message.id}-${i}-${segmentIndex}`}
+                                        isAnimating={status === 'submitted' && message.role === 'assistant'}
+                                      >
+                                        {segment.value}
+                                      </MessageResponse>
+                                    );
+                                  }
+
+                                  return (
+                                    <button
+                                      key={`${message.id}-${i}-${segmentIndex}`}
+                                      type='button'
+                                      onClick={() => focusNode(segment.id, segment.label)}
+                                      className='mx-1 inline-flex cursor-pointer rounded-full bg-blue-100 px-2 py-0.5 align-middle text-sm font-medium text-blue-700 transition hover:bg-blue-200'
+                                    >
+                                      {segment.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
                             </MessageContent>
                             <MessageAvatar
                               className={cn('shadow', message.role === 'assistant' && 'p-1')}
@@ -260,6 +366,7 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
                           )}
                         </React.Fragment>
                       );
+                      }
                     case 'reasoning':
                       return (
                         <Reasoning

@@ -64,7 +64,8 @@ export function SigmaContainer(
   return (
     <_SigmaContainer
       ref={(sigma) => {
-        sigmaRef.current = sigma;
+        sigmaRef.current = sigma ?? null;
+        useStore.setState({ sigmaInstance: sigma ?? null });
 
         if (props.ref) {
           if (typeof props.ref === 'function') {

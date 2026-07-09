@@ -11,6 +11,7 @@ export const useStore = create<GraphStore>(set => ({
     start() {},
     stop() {},
   },
+  sigmaInstance: null,
   defaultNodeColor: 'skyblue',
   // Select defaultValue best for viewing the graph
   forceSettings: {

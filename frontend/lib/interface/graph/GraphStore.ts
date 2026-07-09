@@ -7,7 +7,10 @@ import type {
   NodeSizeType,
 } from '@/lib/data';
 import type { GenePropertyMetadata, SelectedNodeProperty } from '..';
+import type { EdgeAttributes } from './EdgeAttributes';
 import type { ForceSettings, RadialAnalysisSetting } from '.';
+import type Sigma from 'sigma';
+import type { NodeAttributes } from './NodeAttributes';
 
 /**
  * Store for Zustand
@@ -36,6 +39,11 @@ export interface GraphStore {
     start: () => void;
     stop: () => void;
   };
+
+  /**
+   * Active sigma instance for the network graph.
+   */
+  sigmaInstance: Sigma<NodeAttributes, EdgeAttributes> | null;
 
   /**
    * Force Layout settings

@@ -229,6 +229,11 @@ export interface KGStore {
    * Highlight Neighbor Nodes on hover
    */
   highlightNeighborNodes: boolean;
+
+  /**
+   * Latest KG chat tool execution parts for the side timeline.
+   */
+  chatToolParts: any[];
 }
 
 export const useKGStore = create<KGStore>(set => ({
@@ -323,4 +328,5 @@ export const useKGStore = create<KGStore>(set => ({
   edgeOpacity: 1,
   edgeWidth: 1,
   highlightNeighborNodes: false,
+  chatToolParts: [],
 }));

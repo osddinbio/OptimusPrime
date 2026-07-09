@@ -53,7 +53,7 @@ import {
   PromptInputButton,
 } from '../ai-elements/prompt-input';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '../ai-elements/reasoning';
-import { ActivityTimeline, ExecutionPlan, ToolDrawer } from './ResearchAssistant';
+import { ExecutionPlan, ToolDrawer } from './ResearchAssistant';
 
 type CheckpointType = {
   id: string;
@@ -311,6 +311,36 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     });
 
   const messages = rawMessages as KGUIMessage[];
+
+  const latestToolParts = React.useMemo(() => {
+    if (isFastMode) {
+      return [];
+    }
+
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message.role !== 'assistant') {
+        continue;
+      }
+
+      const toolParts = message.parts.filter(
+        (part) =>
+          (part.type === 'dynamic-tool' || part.type.startsWith('tool-')) &&
+          'state' in part &&
+          'input' in part,
+      );
+
+      if (toolParts.length > 0) {
+        return toolParts;
+      }
+    }
+
+    return [];
+  }, [isFastMode, messages]);
+
+  React.useEffect(() => {
+    useKGStore.setState({ chatToolParts: latestToolParts });
+  }, [latestToolParts]);
 
   const createCheckpoint = React.useCallback((messageIndex: number) => {
     const checkpoint: CheckpointType = {
@@ -579,8 +609,6 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                           </ReasoningContent>
                         </Reasoning>
                       ))}
-
-                      {!isFastMode && message.role === 'assistant' && <ActivityTimeline toolParts={toolParts} />}
 
                       {/* Explicit array mapping binds plan securely to each assistant message context turn */}
                       {!isFastMode && message.role === 'assistant' && (

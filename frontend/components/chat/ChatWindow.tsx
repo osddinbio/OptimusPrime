@@ -12,8 +12,6 @@ import Link from 'next/link';
 import React from 'react';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
 import { ChatBase } from './ChatBase';
-import {NetworkInfo} from "../right-panel/NetworkInfo"
-import {Legend} from "../right-panel/Legend"
 
 export function ChatWindow() {
   const [isChatOpen, setIsChatOpen] = React.useState(false);
@@ -22,7 +20,10 @@ export function ChatWindow() {
   const dragStartY = React.useRef<number>(0);
   const dragStartHeight = React.useRef<number>(0);
 
-  const showAlert = typeof window !== 'undefined' ? localStorage.getItem('showAlert') !== 'false' : true;
+  const [showAlert, setShowAlert] = React.useState(() => {
+    if (typeof window === 'undefined') return true;
+    return localStorage.getItem('showAlert') !== 'false';
+  });
 
   const handlePointerDown = (e: React.PointerEvent) => {
     setIsDragging(true);
@@ -63,7 +64,7 @@ export function ChatWindow() {
           {isChatOpen && (
             <div
               style={{ height: chatHeight ?? '70vh', maxHeight: 'calc(100vh - 200px)' }}
-              className='fade-in slide-in-from-bottom-5 absolute bottom-full mb-2 flex w-[98%] animate-in flex-col overflow-hidden rounded-lg shadow-lg border border-gray-200 bg-white/95 backdrop-blur-sm transition-opacity duration-200 z-20'
+              className='fade-in slide-in-from-bottom-5 absolute bottom-full mb-2 z-20 flex w-[98%] animate-in flex-col overflow-hidden rounded-lg shadow-lg backdrop-blur-sm transition-opacity duration-200'
             >
               <div
                 onPointerDown={handlePointerDown}
@@ -104,6 +105,7 @@ export function ChatWindow() {
                             className='m-2 rounded hover:border'
                             onClick={() => {
                               localStorage.setItem('showAlert', 'false');
+                              setShowAlert(false);
                             }}
                           />
                         </AlertTitle>

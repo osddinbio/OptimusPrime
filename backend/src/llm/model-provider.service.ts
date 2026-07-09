@@ -55,8 +55,8 @@ export class ModelProviderService {
     }
 
     return reasoningLevel === 'high'
-      ? (`${MODEL_DEFINITIONS.DEEPSEEK_R1.provider}:${MODEL_DEFINITIONS.DEEPSEEK_R1.name}` as const)
-      : (`${MODEL_DEFINITIONS.GPT_OSS.provider}:${MODEL_DEFINITIONS.GPT_OSS.name}` as const);
+    ? (`${MODEL_DEFINITIONS.GPT_OSS.provider}:${MODEL_DEFINITIONS.GPT_OSS.name}` as const)
+    : (`${MODEL_DEFINITIONS.DEEPSEEK_R1.provider}:${MODEL_DEFINITIONS.DEEPSEEK_R1.name}` as const);
   }
 
   getConfiguredModels() {
