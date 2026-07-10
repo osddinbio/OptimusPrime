@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createOpenAICompatible, type OpenAICompatibleProvider } from '@ai-sdk/openai-compatible';
 import { createProviderRegistry, type ProviderRegistryProvider } from 'ai';
-import { MODEL_DEFINITIONS, MODEL_IDS, MODEL_ID_LIST, type ModelId } from './model.constants';
+import { MODEL_DEFINITIONS, MODEL_ID_LIST, type ModelId } from './model.constants';
 
 export type ReasoningLevel = 'low' | 'high';
 

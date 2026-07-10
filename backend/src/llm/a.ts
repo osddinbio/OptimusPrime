@@ -16,12 +16,7 @@ import {
 
 import { z } from 'zod';
 
-import {
-  PromptDto,
-  DEFAULT_MODEL,
-  MODEL_IDS,
-  type ModelId,
-} from './model.constants';
+import { PromptDto, DEFAULT_MODEL } from './model.constants';
 
 import {
   createOpenAICompatible,
@@ -43,10 +38,7 @@ import { ModelProviderService } from './model-provider.service';
 @Injectable()
 export class LangGraphService implements OnModuleDestroy, OnModuleInit {
   private readonly logger = new Logger(LangGraphService.name);
-  private modelRegistry: ProviderRegistryProvider<
-    Record<string, OpenAICompatibleProvider>,
-    ':'
-  >;
+  private modelRegistry: ProviderRegistryProvider< Record<string, OpenAICompatibleProvider>,':' >;
   private tavilyClient: ReturnType<typeof tavily> | null = null;
   private neo4jDriver: Driver;
   private readonly llmHttpDebug: boolean;

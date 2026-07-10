@@ -53,7 +53,6 @@ import {
   PromptInputButton,
 } from '../ai-elements/prompt-input';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '../ai-elements/reasoning';
-import { ExecutionPlan, ToolDrawer } from './ResearchAssistant';
 
 type CheckpointType = {
   id: string;
@@ -203,8 +202,8 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     sigma.refresh();
   }, []);
 
-  const { messages: rawMessages, setMessages, sendMessage, status, regenerate, stop, clearError, addToolOutput } =
-    useChat({
+  const { messages, setMessages, sendMessage, status, regenerate, stop, clearError, addToolOutput } =
+    useChat<KGUIMessage>({
       transport: chatTransport, 
       onError(error) {
         toast.error('Failed to fetch response from LLM', {
@@ -310,38 +309,25 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
       },
     });
 
-  const messages = rawMessages as KGUIMessage[];
-
-  const latestToolParts = React.useMemo(() => {
-    if (isFastMode) {
-      return [];
-    }
-
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const message = messages[index];
-      if (message.role !== 'assistant') {
-        continue;
-      }
-
-      const toolParts = message.parts.filter(
-        (part) =>
-          (part.type === 'dynamic-tool' || part.type.startsWith('tool-')) &&
-          'state' in part &&
-          'input' in part,
-      );
-
-      if (toolParts.length > 0) {
-        return toolParts;
-      }
-    }
-
-    return [];
-  }, [isFastMode, messages]);
-
+  // Mirror the latest assistant message's tool calls + plan into the KG store so the
+  // left sidebar (rendered outside this component's tree) can show Activity Timeline,
+  // Execution Plan, and Tool Details instead of the chat window rendering them inline.
   React.useEffect(() => {
-    useKGStore.setState({ chatToolParts: latestToolParts });
-  }, [latestToolParts]);
+    const lastAssistantMessage = [...messages].reverse().find(m => m.role === 'assistant');
+    const toolParts = lastAssistantMessage
+      ? lastAssistantMessage.parts.filter(
+          part =>
+            (part.type === 'dynamic-tool' || part.type.startsWith('tool-')) && 'state' in part && 'input' in part,
+        )
+      : [];
 
+    useKGStore.setState({
+      chatToolParts: toolParts,
+      chatPlan: lastAssistantMessage ? latestPlan : null,
+    });
+  }, [messages, latestPlan]);
+
+  // Checkpoint management functions
   const createCheckpoint = React.useCallback((messageIndex: number) => {
     const checkpoint: CheckpointType = {
       id: `checkpoint-${Date.now()}-${messageIndex}`,
@@ -518,14 +504,8 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                 )}
 
                 {(() => {
-                  const textParts = message.parts.filter((part) => part.type === 'text');
-                  const reasoningParts = message.parts.filter((part) => part.type === 'reasoning');
-                  const toolParts = message.parts.filter(
-                    (part) =>
-                      (part.type === 'dynamic-tool' || part.type.startsWith('tool-')) &&
-                      'state' in part &&
-                      'input' in part
-                  );
+                  const textParts = message.parts.filter(part => part.type === 'text');
+                  const reasoningParts = message.parts.filter(part => part.type === 'reasoning');
 
                   return (
                     <React.Fragment>
@@ -537,7 +517,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 
                             return (
                               <Message from={message.role}>
-                                <MessageContent className='!bg-transparent !text-gray-900 shadow-none'>
+                                <MessageContent className='bg-transparent! text-gray-900! shadow-none'>
                                   <div className='inline-block w-full text-base leading-relaxed whitespace-pre-wrap'>
                                     {parsed.map((part, index) => {
                                       if (part.type === 'text') {
@@ -597,25 +577,19 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                         </React.Fragment>
                       )}
 
-                      {reasoningParts.map((part, i) => (
-                        <Reasoning
-                          key={`${message.id}-reasoning-${i}`}
-                          className='w-full'
-                          isStreaming={status === 'streaming' && message.id === messages.at(-1)?.id}
-                        >
-                          <ReasoningTrigger />
-                          <ReasoningContent className='rounded-md border p-2 text-black'>
-                            {part.text}
-                          </ReasoningContent>
-                        </Reasoning>
-                      ))}
-
-                      {/* Explicit array mapping binds plan securely to each assistant message context turn */}
-                      {!isFastMode && message.role === 'assistant' && (
-                        <ExecutionPlan plan={plans[messageIndex] || null} toolParts={toolParts} />
-                      )}
-
-                      {!isFastMode && message.role === 'assistant' && <ToolDrawer toolParts={toolParts} />}
+                      {messageIndex >= messages.length - 3 &&
+                        reasoningParts.map((part, i) => (
+                          <Reasoning
+                            key={`${message.id}-reasoning-${i}`}
+                            className='w-full'
+                            isStreaming={status === 'streaming' && message.id === messages.at(-1)?.id}
+                          >
+                            <ReasoningTrigger />
+                            <ReasoningContent className='rounded-md border p-2 text-black'>
+                              {part.text}
+                            </ReasoningContent>
+                          </Reasoning>
+                        ))}
                     </React.Fragment>
                   );
                 })()}

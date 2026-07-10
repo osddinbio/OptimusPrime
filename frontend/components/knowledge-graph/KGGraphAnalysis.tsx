@@ -292,7 +292,6 @@ export function KGGraphAnalysis() {
           const paths = findAllPaths(graph, sourceId, targetId, +maxDepth, +maxPaths);
 
           if (paths.length === 0) {
-            toast.error('No paths found between nodes');
             return;
           }
 

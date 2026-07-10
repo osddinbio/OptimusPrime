@@ -9,6 +9,7 @@ import {
   ChevronDownIcon,
   DatabaseIcon,
   Loader2Icon,
+  MessageCircleIcon,
   RefreshCcwIcon,
   Trash2Icon,
   CrownIcon,
@@ -639,11 +640,7 @@ export function ExploreKGChat() {
     }
 
     if (prepared.status === 'error') {
-      return (
-        <div className='mt-2 ml-10 text-amber-700 text-xs'>
-          {prepared.errorMessage || 'Network preparation failed for this answer.'}
-        </div>
-      );
+      return null;
     }
 
     if (prepared.status === 'empty') {
@@ -937,8 +934,8 @@ export function ExploreKGChat() {
   return (
     <>
       <div className='mt-4 flex h-full min-h-0 flex-col overflow-hidden rounded-lg border p-4 shadow-md'>
-        {isChatOpen && (
-          <div className='min-h-0 flex-1 overflow-hidden p-2'>
+        <div className='min-h-0 flex-1 overflow-hidden p-2'>
+          {isChatOpen ? (
             <div className='fade-in animate-in flex h-full min-h-0 flex-col space-y-2 duration-200'>
               <div className='flex shrink-0 justify-between border-b pb-2'>
                 Explore Assistant
@@ -948,8 +945,16 @@ export function ExploreKGChat() {
               </div>
               <div className='min-h-0 flex-1 overflow-hidden'>{renderMessages()}</div>
             </div>
-          </div>
-        )}
+          ) : (
+            <div className='flex h-full min-h-0 flex-col items-center justify-center gap-2 text-center text-gray-400'>
+              <MessageCircleIcon className='size-8' />
+              <p className='font-medium text-gray-500 text-sm'>Chat with the agent</p>
+              <p className='max-w-[220px] text-gray-400 text-xs'>
+                Ask a question below to explore the knowledge graph.
+              </p>
+            </div>
+          )}
+        </div>
         <div className='mt-2 shrink-0'>{renderPromptInput()}</div>
         <div className='mt-2 shrink-0'>
           <center className='ml-0.5 text-gray-500 text-sm'>

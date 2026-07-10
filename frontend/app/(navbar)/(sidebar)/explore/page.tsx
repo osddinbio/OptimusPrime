@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 
 import { SearchTab, UploadTab } from '@/components/explore';
+import { KnowledgeGraphTabOptimus } from '@/components/explore/KnowledgeGraphTabOptimus';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 const ExploreKGChat = dynamic(
@@ -75,10 +76,14 @@ function ExploreContent() {
           </div>
           
         </div>
-        <div className='sticky top-4 hidden h-[648px] min-h-0 flex-col xl:flex'>
-          <ExploreKGChat />
+        <div className='sticky top-2 hidden h-[644px] flex-col gap-2 xl:flex'>
+          <div className='mt-4 shrink-0'>
+            <KnowledgeGraphTabOptimus />
+          </div>
+          <div className='min-h-0 flex-1'>
+            <ExploreKGChat />
+          </div>
         </div>
-        
       </div>
     </div>
   );

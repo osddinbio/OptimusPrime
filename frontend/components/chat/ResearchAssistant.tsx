@@ -14,6 +14,7 @@ import {
   XCircleIcon,
 } from 'lucide-react';
 import React from 'react';
+import { cn } from '@/lib/utils';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
 
 // Tool metadata mapping
@@ -63,36 +64,53 @@ interface ActivityTimelineProps {
 }
 
 export function ActivityTimeline({ toolParts }: ActivityTimelineProps) {
+  const [isOpen, setIsOpen] = React.useState(false);
+
   if (!toolParts || toolParts.length === 0) return null;
 
   return (
-    <div className='my-4 rounded-lg border bg-muted/20 p-4 shadow-sm'>
-      <h3 className='mb-3 font-semibold text-muted-foreground text-xs uppercase tracking-wider'>Activity Timeline</h3>
-      <div className='space-y-3.5'>
-        {toolParts.map((part, index) => {
-          const toolName = part.type === 'dynamic-tool' ? part.toolName : part.type.replace('tool-', '');
-          const meta = getToolMeta(toolName);
-          const ToolIcon = meta.icon;
-          const status = getStatusMeta(part.state);
-          const StatusIcon = status.icon;
+    <Collapsible
+      open={isOpen}
+      onOpenChange={setIsOpen}
+      className='my-3 min-w-0 overflow-hidden rounded-lg border bg-muted/10 shadow-sm transition-all duration-300'
+    >
+      <CollapsibleTrigger className='flex w-full items-center justify-between gap-2 p-3.5 font-medium text-sm transition-colors hover:bg-muted/20'>
+        <div className='flex min-w-0 items-center gap-2 text-foreground/90'>
+          {isOpen ? (
+            <ChevronDownIcon className='size-4 shrink-0 text-muted-foreground' />
+          ) : (
+            <ChevronRightIcon className='size-4 shrink-0 text-muted-foreground' />
+          )}
+          <span className='truncate'>Activity Timeline ({toolParts.length})</span>
+        </div>
+      </CollapsibleTrigger>
+      <CollapsibleContent className='min-w-0 overflow-hidden border-t bg-background/40 px-4 py-3'>
+        <div className='space-y-3.5'>
+          {toolParts.map((part, index) => {
+            const toolName = part.type === 'dynamic-tool' ? part.toolName : part.type.replace('tool-', '');
+            const meta = getToolMeta(toolName);
+            const ToolIcon = meta.icon;
+            const status = getStatusMeta(part.state);
+            const StatusIcon = status.icon;
 
-          return (
-            <div key={part.toolCallId || index} className='flex items-center justify-between text-sm'>
-              <div className='flex items-center gap-3'>
-                <div className='flex size-8 items-center justify-center rounded-md border bg-muted/40 text-muted-foreground shadow-sm'>
-                  <ToolIcon className='size-4' />
+            return (
+              <div key={part.toolCallId || index} className='flex min-w-0 items-center justify-between gap-2 text-sm'>
+                <div className='flex min-w-0 items-center gap-3'>
+                  <div className='flex size-8 shrink-0 items-center justify-center rounded-md border bg-muted/40 text-muted-foreground shadow-sm'>
+                    <ToolIcon className='size-4' />
+                  </div>
+                  <span className='truncate font-medium text-foreground/95'>{meta.name}</span>
                 </div>
-                <span className='font-medium text-foreground/95'>{meta.name}</span>
+                <div className={`flex shrink-0 items-center gap-1.5 font-medium ${status.color}`}>
+                  <StatusIcon className={`size-4 ${status.animate ? 'animate-spin' : ''}`} />
+                  <span className='text-xs'>{status.label}</span>
+                </div>
               </div>
-              <div className={`flex items-center gap-1.5 font-medium ${status.color}`}>
-                <StatusIcon className={`size-4 ${status.animate ? 'animate-spin' : ''}`} />
-                <span className='text-xs'>{status.label}</span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+            );
+          })}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -238,36 +256,37 @@ export function ExecutionPlan({ plan, toolParts = [] }: ExecutionPlanProps) {
     <Collapsible
       open={isOpen}
       onOpenChange={setIsOpen}
-      className='my-3 rounded-lg border bg-muted/10 shadow-sm transition-all duration-300'
+      className='my-3 min-w-0 overflow-hidden rounded-lg border bg-muted/10 shadow-sm transition-all duration-300'
     >
-      <CollapsibleTrigger className='flex w-full items-center justify-between p-3.5 font-medium text-sm transition-colors hover:bg-muted/20'>
-        <div className='flex items-center gap-2 text-foreground/90'>
+      <CollapsibleTrigger className='flex w-full items-center justify-between gap-2 p-3.5 font-medium text-sm transition-colors hover:bg-muted/20'>
+        <div className='flex min-w-0 items-center gap-2 text-foreground/90'>
           {isOpen ? (
-            <ChevronDownIcon className='size-4 text-muted-foreground' />
+            <ChevronDownIcon className='size-4 shrink-0 text-muted-foreground' />
           ) : (
-            <ChevronRightIcon className='size-4 text-muted-foreground' />
+            <ChevronRightIcon className='size-4 shrink-0 text-muted-foreground' />
           )}
-          <span>Execution Plan ({steps.length} Steps)</span>
+          <span className='truncate'>Execution Plan ({steps.length} Steps)</span>
         </div>
       </CollapsibleTrigger>
-      <CollapsibleContent className='border-t bg-background/40 px-4 py-3'>
-        <ul className='my-1 space-y-2.5'>
+      <CollapsibleContent className='min-w-0 overflow-hidden border-t bg-background/40 px-4 py-3'>
+        <ul className='my-1 min-w-0 space-y-2.5'>
           {steps.map((step, index) => {
             const completed = getStepStatus(step, index, toolParts, steps.length);
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: steps are static and won't reorder during the lifecycle
-              <li key={index} className='flex items-start gap-2.5 text-sm leading-snug'>
+              <li key={index} className='flex min-w-0 items-start gap-2.5 text-sm leading-snug'>
                 {completed ? (
                   <CheckCircle2Icon className='mt-0.5 size-4 shrink-0 text-green-600 dark:text-green-400' />
                 ) : (
                   <CircleIcon className='mt-0.5 size-4 shrink-0 text-muted-foreground/30' />
                 )}
                 <span
-                  className={
+                  className={cn(
+                    'min-w-0 wrap-break-word',
                     completed
                       ? 'text-muted-foreground line-through decoration-muted-foreground/30'
-                      : 'font-medium text-foreground/90'
-                  }
+                      : 'font-medium text-foreground/90',
+                  )}
                 >
                   {step}
                 </span>
@@ -296,15 +315,15 @@ export function ToolCard({ tool }: ToolCardProps) {
   const [isResultOpen, setIsResultOpen] = React.useState(false);
 
   return (
-    <div className='rounded-lg border bg-card p-3 shadow-sm'>
-      <div className='mb-2 flex items-center justify-between border-b pb-2'>
-        <div className='flex items-center gap-2'>
-          <div className='flex size-6 items-center justify-center rounded border bg-muted/60 text-muted-foreground'>
+    <div className='min-w-0 overflow-hidden rounded-lg border bg-card p-3 shadow-sm'>
+      <div className='mb-2 flex min-w-0 items-center justify-between gap-2 border-b pb-2'>
+        <div className='flex min-w-0 items-center gap-2'>
+          <div className='flex size-6 shrink-0 items-center justify-center rounded border bg-muted/60 text-muted-foreground'>
             <meta.icon className='size-3.5' />
           </div>
-          <span className='font-semibold text-foreground/95 text-xs'>{meta.name}</span>
+          <span className='truncate font-semibold text-foreground/95 text-xs'>{meta.name}</span>
         </div>
-        <div className={`flex items-center gap-1 font-semibold text-xs ${status.color}`}>
+        <div className={`flex shrink-0 items-center gap-1 font-semibold text-xs ${status.color}`}>
           <StatusIcon className={`size-3.5 ${status.animate ? 'animate-spin' : ''}`} />
           <span>{status.label}</span>
         </div>
@@ -343,7 +362,7 @@ export function ToolCard({ tool }: ToolCardProps) {
             </CollapsibleTrigger>
             <CollapsibleContent className='border-t bg-background/50 p-2'>
               {tool.errorText ? (
-                <div className='max-h-40 overflow-x-auto rounded border border-red-200/50 bg-red-50/10 p-2 font-mono text-[10px] text-red-600 dark:text-red-400'>
+                <div className='max-h-40 overflow-y-auto rounded border border-red-200/50 bg-red-50/10 p-2 font-mono text-[10px] text-red-600 wrap-break-word dark:text-red-400'>
                   {tool.errorText}
                 </div>
               ) : (
@@ -374,19 +393,19 @@ export function ToolDrawer({ toolParts }: ToolDrawerProps) {
     <Collapsible
       open={isOpen}
       onOpenChange={setIsOpen}
-      className='my-3 rounded-lg border bg-muted/10 shadow-sm transition-all duration-300'
+      className='my-3 min-w-0 overflow-hidden rounded-lg border bg-muted/10 shadow-sm transition-all duration-300'
     >
-      <CollapsibleTrigger className='flex w-full items-center justify-between p-3.5 font-medium text-sm transition-colors hover:bg-muted/20'>
-        <div className='flex items-center gap-2 text-foreground/90'>
+      <CollapsibleTrigger className='flex w-full items-center justify-between gap-2 p-3.5 font-medium text-sm transition-colors hover:bg-muted/20'>
+        <div className='flex min-w-0 items-center gap-2 text-foreground/90'>
           {isOpen ? (
-            <ChevronDownIcon className='size-4 text-muted-foreground' />
+            <ChevronDownIcon className='size-4 shrink-0 text-muted-foreground' />
           ) : (
-            <ChevronRightIcon className='size-4 text-muted-foreground' />
+            <ChevronRightIcon className='size-4 shrink-0 text-muted-foreground' />
           )}
-          <span>Tool Details ({toolParts.length})</span>
+          <span className='truncate'>Tool Details ({toolParts.length})</span>
         </div>
       </CollapsibleTrigger>
-      <CollapsibleContent className='space-y-3 border-t bg-background/40 p-3'>
+      <CollapsibleContent className='min-w-0 space-y-3 overflow-hidden border-t bg-background/40 p-3'>
         {toolParts.map((tool, index) => (
           <ToolCard key={tool.toolCallId || index} tool={tool} />
         ))}

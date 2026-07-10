@@ -646,11 +646,7 @@ export function ExploreKGChat() {
     }
 
     if (prepared.status === 'error') {
-      return (
-        <div className='mt-2 ml-10 text-amber-700 text-xs'>
-          {prepared.errorMessage || 'Network preparation failed for this answer.'}
-        </div>
-      );
+      return null;
     }
 
     if (prepared.status === 'empty') {

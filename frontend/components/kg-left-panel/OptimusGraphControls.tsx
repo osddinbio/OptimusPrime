@@ -427,7 +427,6 @@ export function OptimusGraphControls() {
     try {
       const response = await fetchOptimusShortestPath(sourceId.trim(), targetId.trim(), parsedPathDepth);
       if (!response.found) {
-        toast.error('No path found between those OptimusKG nodes');
         return;
       }
 

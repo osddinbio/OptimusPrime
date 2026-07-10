@@ -231,9 +231,16 @@ export interface KGStore {
   highlightNeighborNodes: boolean;
 
   /**
-   * Latest KG chat tool execution parts for the side timeline.
+   * Tool calls made by the latest assistant chat message.
+   * Mirrored here so the left sidebar can render Activity Timeline / Tool Details
+   * without being mounted inside the chat window's render tree.
    */
-  chatToolParts: any[];
+  chatToolParts: unknown[];
+
+  /**
+   * Execution plan for the latest assistant chat message (see chatToolParts)
+   */
+  chatPlan: string | null;
 }
 
 export const useKGStore = create<KGStore>(set => ({
@@ -329,4 +336,5 @@ export const useKGStore = create<KGStore>(set => ({
   edgeWidth: 1,
   highlightNeighborNodes: false,
   chatToolParts: [],
+  chatPlan: null,
 }));

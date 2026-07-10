@@ -1,3 +1,4 @@
+export { KGChatActivityPanel } from './KGChatActivityPanel';
 export { KGFileSheet } from './KGFileSheet';
 export { KGLeftSideBar } from './KGLeftSideBar';
 export { NodeColorSelector } from './NodeColorSelector';

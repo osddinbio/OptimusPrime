@@ -2,7 +2,7 @@
 
 import { Suspense } from 'react';
 import { ExploreKGChat } from '@/components/chat/ExploreKGChat';
-import { KnowledgeGraphTab } from '@/components/explore/KnowledgeGraphTab';
+import { KnowledgeGraphTabOptimus } from '@/components/explore/KnowledgeGraphTabOptimus';
 import { databaseStats } from '@/lib/data';
 
 function ExploreContent() {
@@ -27,7 +27,7 @@ function ExploreContent() {
         </div>
       </div>
 
-      <KnowledgeGraphTab />
+      <KnowledgeGraphTabOptimus />
       <ExploreKGChat />
     </div>
   );
