@@ -399,6 +399,11 @@ ${plan}
       temperature: 0.6,
       topP: 0.9,
       maxOutputTokens: 4096,
+      // onError: (error) => {
+      //   const errorMessage = error instanceof Error ? error.message : String(error);
+      //   this.logger.error(`KG chat stream failed: ${errorMessage}`, error instanceof Error ? error.stack : undefined);
+      //   return 'The response stream was interrupted after the tool results were received. Retry the request to continue.';
+      // },
     });
   }
 

@@ -243,6 +243,9 @@ Actions:
 3. highlightNodes
 4. literature validation
 
+->Important note: Highlight only those in the graph which are very crucial to the query, or are highlighted in the answer.
+-> Dont make the graph messy with many highlights.
+-> But, always highligh the nodes mentioned in the answer.
 --------------------------------------------------------------------
 VISUALIZATION RULES
 --------------------------------------------------------------------

@@ -1,7 +1,7 @@
 'use client';
 
 import { useChat } from '@ai-sdk/react';
-import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai';
+import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls, type JSONValue } from 'ai';
 import { BookmarkIcon, CheckIcon, RefreshCcwIcon, ZapIcon } from 'lucide-react';
 import React from 'react';
 import { toast } from 'sonner';
@@ -53,6 +53,7 @@ import {
   PromptInputButton,
 } from '../ai-elements/prompt-input';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '../ai-elements/reasoning';
+import { ExecutionPlan, ToolDrawer } from './ResearchAssistant';
 
 type CheckpointType = {
   id: string;
@@ -60,6 +61,72 @@ type CheckpointType = {
   timestamp: Date;
   messageCount: number;
 };
+
+const MAX_TOOL_OUTPUT_CHARS = 60_000;
+const MAX_TOOL_OUTPUT_DEPTH = 8;
+const MAX_TOOL_OUTPUT_ITEMS = 200;
+
+/**
+ * Tool results are returned to the server in the next chat request. Convert
+ * graph-library values to JSON-safe data and bound their size so one large or
+ * cyclic result cannot abort that continuation request.
+ */
+function createSafeToolOutput(value: unknown): JSONValue {
+  let characterCount = 0;
+  let truncated = false;
+  const seen = new WeakSet<object>();
+
+  const visit = (item: unknown, depth: number): unknown => {
+    if (depth > MAX_TOOL_OUTPUT_DEPTH) {
+      truncated = true;
+      return '[Truncated: maximum nesting depth reached]';
+    }
+
+    if (item === null || typeof item === 'boolean' || typeof item === 'number') {
+      return Number.isFinite(item) ? item : String(item);
+    }
+
+    if (typeof item === 'string') {
+      const available = Math.max(0, MAX_TOOL_OUTPUT_CHARS - characterCount);
+      if (item.length > available) truncated = true;
+      const safeString = item.slice(0, available);
+      characterCount += safeString.length;
+      return safeString;
+    }
+
+    if (typeof item === 'bigint') return item.toString();
+    if (typeof item === 'undefined' || typeof item === 'function' || typeof item === 'symbol') {
+      return String(item);
+    }
+
+    if (item instanceof Date) return item.toISOString();
+    if (item instanceof Error) return { name: item.name, message: item.message };
+
+    if (typeof item === 'object') {
+      if (seen.has(item)) {
+        truncated = true;
+        return '[Circular reference omitted]';
+      }
+      seen.add(item);
+
+      if (Array.isArray(item)) {
+        if (item.length > MAX_TOOL_OUTPUT_ITEMS) truncated = true;
+        return item.slice(0, MAX_TOOL_OUTPUT_ITEMS).map((entry) => visit(entry, depth + 1));
+      }
+
+      const entries = Object.entries(item as Record<string, unknown>);
+      if (entries.length > MAX_TOOL_OUTPUT_ITEMS) truncated = true;
+      return Object.fromEntries(
+        entries.slice(0, MAX_TOOL_OUTPUT_ITEMS).map(([key, entry]) => [key, visit(entry, depth + 1)]),
+      );
+    }
+
+    return String(item);
+  };
+
+  const output = visit(value, 0);
+  return (truncated ? { output, truncated: true } : output) as JSONValue;
+}
 
 export interface KGChatProps {
   onChatOpen?: (isOpen: boolean) => void;
@@ -93,8 +160,8 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
   
-  // Converted global plan string state to an immutable index-mapped repository
-  const [plans, setPlans] = React.useState<Record<number, string>>({});
+  // Changed mapping keys from numeric indices to stable string IDs (User Message IDs)
+  const [plans, setPlans] = React.useState<Record<string, string>>({});
   const [planStatus, setPlanStatus] = React.useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [planError, setPlanError] = React.useState<string | null>(null);
   const planRequestId = React.useRef(0);
@@ -109,9 +176,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   }, []);
 
   const currentApiUrl = React.useMemo(() => {
-    return `${llmApiBaseURL()}/${
-      isFastMode ? 'kg-fast' : 'kg-chat'
-    }`;
+    return `${llmApiBaseURL()}/${isFastMode ? 'kg-fast' : 'kg-chat'}`;
   }, [isFastMode]);
 
   const resolvedModelPayload = 'nvidia:openai/gpt-oss-120b';
@@ -122,12 +187,11 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     });
   }, [currentApiUrl]);
 
-  // Derived compatible value ensures external children definitions remain type-safe
+  // Derive the latest plan using structural object values safely
   const latestPlan = React.useMemo(() => {
-    const indices = Object.keys(plans).map(Number);
-    if (!indices.length) return null;
-    const maxIndex = Math.max(...indices);
-    return plans[maxIndex] || null;
+    const planValues = Object.values(plans);
+    if (!planValues.length) return null;
+    return planValues[planValues.length - 1] || null;
   }, [plans]);
 
   const parseAnnotatedText = (text: string) => {
@@ -202,13 +266,15 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     sigma.refresh();
   }, []);
 
-  const { messages, setMessages, sendMessage, status, regenerate, stop, clearError, addToolOutput } =
-    useChat<KGUIMessage>({
+  const { messages: rawMessages, setMessages, sendMessage, status, regenerate, stop, clearError, addToolOutput } =
+    useChat({
       transport: chatTransport, 
       onError(error) {
         toast.error('Failed to fetch response from LLM', {
           cancel: { label: 'Close', onClick() {} },
-          description: error.message || 'LLM server is not responding. Please try again later.',
+          description:
+            error.message ||
+            'The response stream ended unexpectedly. Your completed tool results are preserved; retry to continue.',
         });
       },
       sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
@@ -248,7 +314,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           addToolOutput({
             tool: toolCall.toolName,
             toolCallId: toolCall.toolCallId,
-            output: result.data as any,
+            output: createSafeToolOutput(result.data),
           });
 
           if (result.visualUpdate) {
@@ -309,25 +375,38 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
       },
     });
 
-  // Mirror the latest assistant message's tool calls + plan into the KG store so the
-  // left sidebar (rendered outside this component's tree) can show Activity Timeline,
-  // Execution Plan, and Tool Details instead of the chat window rendering them inline.
+  const messages = rawMessages as KGUIMessage[];
+
+  const latestToolParts = React.useMemo(() => {
+    if (isFastMode) {
+      return [];
+    }
+
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message.role !== 'assistant') {
+        continue;
+      }
+
+      const toolParts = message.parts.filter(
+        (part) =>
+          (part.type === 'dynamic-tool' || part.type.startsWith('tool-')) &&
+          'state' in part &&
+          'input' in part,
+      );
+
+      if (toolParts.length > 0) {
+        return toolParts;
+      }
+    }
+
+    return [];
+  }, [isFastMode, messages]);
+
   React.useEffect(() => {
-    const lastAssistantMessage = [...messages].reverse().find(m => m.role === 'assistant');
-    const toolParts = lastAssistantMessage
-      ? lastAssistantMessage.parts.filter(
-          part =>
-            (part.type === 'dynamic-tool' || part.type.startsWith('tool-')) && 'state' in part && 'input' in part,
-        )
-      : [];
+    useKGStore.setState({ chatToolParts: latestToolParts });
+  }, [latestToolParts]);
 
-    useKGStore.setState({
-      chatToolParts: toolParts,
-      chatPlan: lastAssistantMessage ? latestPlan : null,
-    });
-  }, [messages, latestPlan]);
-
-  // Checkpoint management functions
   const createCheckpoint = React.useCallback((messageIndex: number) => {
     const checkpoint: CheckpointType = {
       id: `checkpoint-${Date.now()}-${messageIndex}`,
@@ -340,15 +419,17 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 
   const restoreToCheckpoint = React.useCallback(
     (messageIndex: number) => {
-      setMessages(messages.slice(0, messageIndex + 1));
+      const slicedMessages = messages.slice(0, messageIndex + 1);
+      setMessages(slicedMessages);
       setCheckpoints((prev) => prev.filter((cp) => cp.messageIndex <= messageIndex));
       
-      // Clean up index tracking records beyond active slice boundary
+      // Clean up stale plan records tracking beyond active slice structures
       setPlans((prev) => {
         const nextPlans = { ...prev };
+        const activeUserIds = new Set(slicedMessages.filter(m => m.role === 'user').map(m => m.id));
         Object.keys(nextPlans).forEach((key) => {
-          if (Number(key) > messageIndex + 1) {
-            delete nextPlans[Number(key)];
+          if (!activeUserIds.has(key)) {
+            delete nextPlans[key];
           }
         });
         return nextPlans;
@@ -361,14 +442,13 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     [messages, setMessages]
   );
 
-  // Added target index parameters down to write execution properties directly into map fields
   const fetchPlan = React.useCallback(
     async (
       messageText: string | undefined, 
       selectedNodeContext: { id: string; label: string }[], 
       userId: string,
       currentMessages: any[],
-      targetAssistantIndex: number
+      userMessageId: string
     ) => {
       const trimmedText = messageText?.trim();
       if (!trimmedText) {
@@ -393,7 +473,16 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
             sessionId,
             userId,
             selectedNodeContext,
-            messages: currentMessages, 
+            // Include the message being submitted: `currentMessages` only contains
+            // completed turns when this request is made.
+            messages: [ 
+              ...currentMessages,
+              {
+                id: userMessageId,
+                role: 'user',
+                parts: [{ type: 'text', text: trimmedText }],
+              },
+            ],
           }),
         });
 
@@ -412,8 +501,8 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           return null;
         }
 
-        // Set plan into map matching exclusively the upcoming message position turn
-        setPlans((prev) => ({ ...prev, [targetAssistantIndex]: nextPlan }));
+        // Map plan uniquely using the specific userMessageId context key
+        setPlans((prev) => ({ ...prev, [userMessageId]: nextPlan }));
         setPlanStatus('ready');
         return nextPlan;
       } catch (error) {
@@ -436,8 +525,31 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 
     onChatOpen?.(true);
 
+    const currentSigmaInstance = useKGStore.getState().sigmaInstance;
+    if (currentSigmaInstance) {
+      const graph = currentSigmaInstance.getGraph();
+      
+      graph.forEachNode((nodeId) => {
+        graph.updateNodeAttributes(nodeId, (attrs) => {
+          attrs.highlighted = false;
+          attrs.zIndex = 1;
+          return attrs;
+        });
+      });
+
+      graph.forEachEdge((edgeId) => {
+        graph.updateEdgeAttributes(edgeId, (attrs) => {
+          attrs.highlighted = false;
+          attrs.zIndex = 1;
+          return attrs;
+        });
+      });
+
+      currentSigmaInstance.refresh();
+    }
+
     const selectedNodes = useKGStore.getState().selectedNodes || [];
-    const graph = useKGStore.getState().sigmaInstance?.getGraph();
+    const graph = currentSigmaInstance?.getGraph();
     const selectedNodeContext = selectedNodes.map((nodeId) => {
       const label = graph?.getNodeAttribute(nodeId, 'label') || nodeId;
       return { id: nodeId, label };
@@ -445,12 +557,12 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     
     const userId = getUserId();
     
-    // Snapshot upcoming assistant placement array index turn position
-    const targetAssistantIndex = messages.length + 1;
+    // Explicit unique ID setup decouples timing races from array indexes
+    const userMessageId = `user-msg-${Date.now()}`;
 
     const planText = isFastMode 
       ? null 
-      : await fetchPlan(message.text, selectedNodeContext, userId, messages, targetAssistantIndex);
+      : await fetchPlan(message.text, selectedNodeContext, userId, messages, userMessageId);
 
     sendMessage(
       { text: message.text, files: message.files },
@@ -504,8 +616,14 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                 )}
 
                 {(() => {
-                  const textParts = message.parts.filter(part => part.type === 'text');
-                  const reasoningParts = message.parts.filter(part => part.type === 'reasoning');
+                  const textParts = message.parts.filter((part) => part.type === 'text');
+                  const reasoningParts = message.parts.filter((part) => part.type === 'reasoning');
+                  const toolParts = message.parts.filter(
+                    (part) =>
+                      (part.type === 'dynamic-tool' || part.type.startsWith('tool-')) &&
+                      'state' in part &&
+                      'input' in part
+                  );
 
                   return (
                     <React.Fragment>
@@ -517,7 +635,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 
                             return (
                               <Message from={message.role}>
-                                <MessageContent className='bg-transparent! text-gray-900! shadow-none'>
+                                <MessageContent className='!bg-transparent !text-gray-900 shadow-none'>
                                   <div className='inline-block w-full text-base leading-relaxed whitespace-pre-wrap'>
                                     {parsed.map((part, index) => {
                                       if (part.type === 'text') {
@@ -577,17 +695,30 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                         </React.Fragment>
                       )}
 
-                      {messageIndex >= messages.length - 3 && reasoningParts.length > 0 && (
+                      {reasoningParts.map((part, i) => (
                         <Reasoning
+                          key={`${message.id}-reasoning-${i}`}
                           className='w-full'
                           isStreaming={status === 'streaming' && message.id === messages.at(-1)?.id}
                         >
                           <ReasoningTrigger />
                           <ReasoningContent className='rounded-md border p-2 text-black'>
-                            {reasoningParts.map((part) => part.text).join('\n\n')}
+                            {part.text}
                           </ReasoningContent>
                         </Reasoning>
-                      )}
+                      ))}
+
+                      {/* Explicit identifier look-back extracts matching data directly from preceding user turn */}
+                      {!isFastMode && message.role === 'assistant' && (() => {
+                        const previousMessage = messages[messageIndex - 1];
+                        const associatedPlan = previousMessage && previousMessage.role === 'user' 
+                          ? plans[previousMessage.id] 
+                          : null;
+
+                        return <ExecutionPlan plan={associatedPlan || null} toolParts={toolParts} />;
+                      })()}
+
+                      {!isFastMode && message.role === 'assistant' && <ToolDrawer toolParts={toolParts} />}
                     </React.Fragment>
                   );
                 })()}
