@@ -72,9 +72,7 @@ export class ModelProviderService {
       return configured;
     }
 
-    return reasoningLevel === 'high'
-    ? (`${MODEL_DEFINITIONS.GPT_OSS.provider}:${MODEL_DEFINITIONS.GPT_OSS.name}` as const)
-    : (`${MODEL_DEFINITIONS.DEEPSEEK_R1.provider}:${MODEL_DEFINITIONS.DEEPSEEK_R1.name}` as const);
+    return `${MODEL_DEFINITIONS.GPT_OSS.provider}:${MODEL_DEFINITIONS.GPT_OSS.name}` as const;
   }
 
   getConfiguredModels() {
@@ -99,7 +97,7 @@ export class ModelProviderService {
    */
   isReasoningModel(modelId: string): boolean {
     const modelName = modelId.includes(':') ? modelId.split(':')[1] : modelId;
-    return modelName.includes('gpt-oss') || modelName.includes('deepseek-r1');
+    return modelName.includes('gpt-oss');
   }
 
   private normalizeBaseUrl(url: string) {

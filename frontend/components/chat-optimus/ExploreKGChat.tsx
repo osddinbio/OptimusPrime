@@ -79,14 +79,6 @@ const OPTIMUS_KG_MODELS = [
     id: 'nvidia:openai/gpt-oss-120b',
     name: 'GPT-OSS (120B)',
   },
-  {
-    id: 'nvidia:meta/llama-3.3-70b-instruct',
-    name: 'Llama 3.3 (70B Instruct)',
-  },
-  {
-    id: 'nvidia:deepseek-ai/deepseek-r1-0528',
-    name: 'DeepSeek R1 (0528)',
-  },
 ] as const;
 
 type OptimusKgModelId = (typeof OPTIMUS_KG_MODELS)[number]['id'];

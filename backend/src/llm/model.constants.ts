@@ -3,8 +3,6 @@ import { createZodDto } from 'nestjs-zod';
 
 export const MODEL_DEFINITIONS = {
   GPT_OSS: { provider: 'nvidia', name: 'openai/gpt-oss-120b' },
-  LLAMA_3: { provider: 'nvidia', name: 'meta/llama-3.3-70b-instruct' },
-  DEEPSEEK_R1: { provider: 'nvidia', name: 'deepseek-ai/deepseek-r1-0528' },
 } as const;
 
 export type ModelKey = keyof typeof MODEL_DEFINITIONS;

@@ -84,14 +84,6 @@ const OPTIMUS_KG_MODELS = [
     id: 'nvidia:openai/gpt-oss-120b',
     name: 'GPT-OSS (120B)',
   },
-  {
-    id: 'nvidia:meta/llama-3.3-70b-instruct',
-    name: 'Llama 3.3 (70B Instruct)',
-  },
-  {
-    id: 'nvidia:deepseek-ai/deepseek-r1-0528',
-    name: 'DeepSeek R1 (0528)',
-  },
 ] as const;
 
 type OptimusKgModelId = (typeof OPTIMUS_KG_MODELS)[number]['id'];
@@ -424,6 +416,10 @@ function tokenizeGraphAwareText(text: string, candidates: GraphEntityCandidate[]
   return parts;
 }
 
+function looksLikeMarkdown(text: string) {
+  return /(^|\n)\s*(#{1,6}\s|\d+\.\s|[-*]\s|>|\|)|\*\*[^*]+\*\*|`[^`]+`/.test(text);
+}
+
 function GraphAwareText({
   text,
   message,
@@ -435,8 +431,9 @@ function GraphAwareText({
 }) {
   const candidates = React.useMemo(() => collectGraphCandidates(message, sigmaInstance), [message, sigmaInstance]);
   const tokenized = React.useMemo(() => tokenizeGraphAwareText(text, candidates), [text, candidates]);
+  const isMarkdown = React.useMemo(() => looksLikeMarkdown(text), [text]);
 
-  if (candidates.length === 0) {
+  if (candidates.length === 0 || isMarkdown) {
     return <MessageResponse isAnimating={false}>{text}</MessageResponse>;
   }
 
