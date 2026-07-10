@@ -76,7 +76,7 @@ function ExploreContent() {
           </div>
           
         </div>
-        <div className='sticky top-2 hidden h-[644px] flex-col gap-2 xl:flex'>
+        <div className='sticky top-2 hidden h-[644px] flex-col gap-1 xl:flex'>
           <div className='shrink-0'>
             <KnowledgeGraphTabOptimus />
           </div>
