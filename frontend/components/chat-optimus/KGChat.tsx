@@ -998,6 +998,7 @@ function buildGraphAgentContext(
 export function KGChat({ onChatOpen, children }: KGChatProps) {
   const router = useRouter();
   const pathname = usePathname();
+  const isKnowledgeGraphRoute = pathname === '/knowledge-graph' || pathname === '/knowledge-graph-optimus';
   const [model, setModel] = React.useState<OptimusKgModelId>(OPTIMUS_KG_MODELS[0].id);
   const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
@@ -1043,7 +1044,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   });
 
   React.useEffect(() => {
-    if (restoredHandoffSnapshot.current || pathname !== '/knowledge-graph') {
+    if (restoredHandoffSnapshot.current || !isKnowledgeGraphRoute) {
       return;
     }
 
@@ -1061,10 +1062,10 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     }
     setMessages(snapshot.messages);
     onChatOpen?.(true);
-  }, [onChatOpen, pathname, setMessages]);
+  }, [isKnowledgeGraphRoute, onChatOpen, setMessages]);
 
   React.useEffect(() => {
-    if (pathname !== '/knowledge-graph') {
+    if (!isKnowledgeGraphRoute) {
       return;
     }
 
@@ -1081,7 +1082,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 
     pendingHandoffSnapshot.current = null;
     clearGraphAgentHandoffSnapshot();
-  }, [messages, pathname, setMessages]);
+  }, [isKnowledgeGraphRoute, messages, setMessages]);
   const latestEvidence = React.useMemo(() => {
     for (const message of [...messages].reverse()) {
       for (const part of [...message.parts].reverse()) {
