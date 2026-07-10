@@ -65,9 +65,17 @@ const LEGEND_RENDERERS: Record<string, (prop: string) => React.ReactNode> = {
 };
 
 export function KGLegend() {
-  const selectedRadioNodeColor = useStore(state => state.selectedRadioNodeColor);
-  const selectedNodeColorProperty = useKGStore(state => state.selectedNodeColorProperty);
+  const legacySelectedRadioNodeColor = useStore(state => state.selectedRadioNodeColor);
+  const legacySelectedNodeColorProperty = useStore(state => state.selectedNodeColorProperty);
+  const kgSelectedRadioNodeColor = useKGStore(state => state.selectedRadioNodeColor);
+  const kgSelectedNodeColorProperty = useKGStore(state => state.selectedNodeColorProperty);
   const showEdgeColor = useKGStore(state => state.showEdgeColor);
+  const selectedRadioNodeColor = kgSelectedRadioNodeColor ?? legacySelectedRadioNodeColor;
+  const selectedNodeColorProperty = kgSelectedNodeColorProperty || legacySelectedNodeColorProperty;
+  const selectedNodeColorLegendProperty =
+    typeof selectedNodeColorProperty === 'string'
+      ? selectedNodeColorProperty
+      : [...selectedNodeColorProperty].join(', ');
 
   // Determine standard rendering function based on selected target node property
   const renderPropertyLegend = () => {
@@ -77,13 +85,13 @@ export function KGLegend() {
 
     const renderFn = LEGEND_RENDERERS[selectedRadioNodeColor];
     if (renderFn) {
-      return renderFn(selectedNodeColorProperty);
+      return renderFn(selectedNodeColorLegendProperty);
     }
 
-    if (selectedNodeColorProperty) {
+    if (selectedNodeColorLegendProperty) {
       return (
         <HeatmapLegend
-          title={`Color: ${selectedNodeColorProperty}`}
+          title={`Color: ${selectedNodeColorLegendProperty}`}
           range={['#3b82f6', 'red']}
           startLabel='Low'
           endLabel='High'

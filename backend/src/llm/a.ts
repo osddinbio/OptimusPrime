@@ -1,5 +1,5 @@
 import { SYSTEM_PROMPT, KG_FAST_SYSTEM_PROMPT, KG_PLANNING_PROMPT, KG_SYSTEM_PROMPT } from './prompts';
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import neo4j, { Driver } from 'neo4j-driver';
 
@@ -41,18 +41,23 @@ import { ChatOpenAI } from '@langchain/openai';
 import { ModelProviderService } from './model-provider.service';
 
 @Injectable()
-export class LangGraphService implements OnModuleDestroy {
+export class LangGraphService implements OnModuleDestroy, OnModuleInit {
+  private readonly logger = new Logger(LangGraphService.name);
   private modelRegistry: ProviderRegistryProvider<
     Record<string, OpenAICompatibleProvider>,
     ':'
   >;
   private tavilyClient: ReturnType<typeof tavily> | null = null;
   private neo4jDriver: Driver;
+  private readonly llmHttpDebug: boolean;
+  private readonly nvidiaBaseUrl: string;
 
   constructor(
     private configService: ConfigService,
     private readonly modelProviderService: ModelProviderService,
   ) {
+    this.llmHttpDebug = /^(1|true|yes|on)$/i.test(this.configService.get<string>('LLM_HTTP_DEBUG') ?? '');
+    this.nvidiaBaseUrl = (this.configService.get<string>('NVIDIA_BASE_URL') || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, '');
     const nvidiaApiKey = this.configService.get<string>('NVIDIA_API_KEY');
     const tavilyApiKey = this.configService.get<string>('TAVILY_API_KEY');
 
@@ -75,9 +80,23 @@ export class LangGraphService implements OnModuleDestroy {
       nvidia: createOpenAICompatible({
         name: 'nvidia',
         apiKey: nvidiaApiKey,
-        baseURL: 'https://integrate.api.nvidia.com/v1',
+        baseURL: this.nvidiaBaseUrl,
+        fetch: this.createLoggedFetch('nvidia'),
       }),
     };
+
+    this.logger.log(
+      `KG provider configured ${JSON.stringify({
+        provider: 'nvidia',
+        baseURL: this.nvidiaBaseUrl,
+        apiKeyPresent: Boolean(nvidiaApiKey),
+        apiKeyPreview: this.maskApiKey(nvidiaApiKey || ''),
+        httpProxy: this.configService.get<string>('HTTP_PROXY') || process.env.HTTP_PROXY || null,
+        httpsProxy: this.configService.get<string>('HTTPS_PROXY') || process.env.HTTPS_PROXY || null,
+        noProxy: this.configService.get<string>('NO_PROXY') || process.env.NO_PROXY || null,
+        llmHttpDebug: this.llmHttpDebug,
+      })}`,
+    );
 
     this.modelRegistry = createProviderRegistry(providers);
   }
@@ -86,6 +105,21 @@ export class LangGraphService implements OnModuleDestroy {
     if (this.neo4jDriver) {
       await this.neo4jDriver.close();
     }
+  }
+
+  onModuleInit() {
+    this.logger.log(
+      `LangGraphService initialized ${JSON.stringify({
+        provider: 'nvidia',
+        baseURL: this.nvidiaBaseUrl,
+        apiKeyPresent: Boolean(this.configService.get<string>('NVIDIA_API_KEY')),
+        apiKeyPreview: this.maskApiKey(this.configService.get<string>('NVIDIA_API_KEY') || ''),
+        httpProxy: this.configService.get<string>('HTTP_PROXY') || process.env.HTTP_PROXY || null,
+        httpsProxy: this.configService.get<string>('HTTPS_PROXY') || process.env.HTTPS_PROXY || null,
+        noProxy: this.configService.get<string>('NO_PROXY') || process.env.NO_PROXY || null,
+        llmHttpDebug: this.llmHttpDebug,
+      })}`,
+    );
   }
 
   private formatNeo4jData(obj: any): any {
@@ -132,11 +166,25 @@ Rules: Only use IDs returned by tools. Never invent IDs.
   private createLangChainModel(modelId: `nvidia:${string}`) {
     const modelName = this.toProviderModelName(modelId);
 
+    this.logger.log(
+      `KG LangChain model config ${JSON.stringify({
+        modelId,
+        modelName,
+        baseURL: this.nvidiaBaseUrl,
+        apiKeyPresent: Boolean(this.configService.get<string>('NVIDIA_API_KEY')),
+        apiKeyPreview: this.maskApiKey(this.configService.get<string>('NVIDIA_API_KEY') || ''),
+        httpProxy: this.configService.get<string>('HTTP_PROXY') || process.env.HTTP_PROXY || null,
+        httpsProxy: this.configService.get<string>('HTTPS_PROXY') || process.env.HTTPS_PROXY || null,
+        noProxy: this.configService.get<string>('NO_PROXY') || process.env.NO_PROXY || null,
+      })}`,
+    );
+
     const config: any = {
       model: modelName,
       apiKey: this.configService.get<string>('NVIDIA_API_KEY'),
       configuration: {
-        baseURL: 'https://integrate.api.nvidia.com/v1',
+        baseURL: this.nvidiaBaseUrl,
+        fetch: this.createLoggedFetch('nvidia-langchain'),
       },
       temperature: 0.3,
       maxTokens: 4096,
@@ -282,18 +330,31 @@ ${this.formatSelectedNodeContext(promptDto)}
     try {
       const request = promptDto as PromptDto & { model?: string };
       const modelId = this.resolveKgModel(request.model);
+      this.logger.log(
+        `KG plan request config ${JSON.stringify({
+          modelId,
+          modelName: this.toProviderModelName(modelId),
+          baseURL: this.nvidiaBaseUrl,
+          apiKeyPresent: Boolean(this.configService.get<string>('NVIDIA_API_KEY')),
+          apiKeyPreview: this.maskApiKey(this.configService.get<string>('NVIDIA_API_KEY') || ''),
+          httpProxy: this.configService.get<string>('HTTP_PROXY') || process.env.HTTP_PROXY || null,
+          httpsProxy: this.configService.get<string>('HTTPS_PROXY') || process.env.HTTPS_PROXY || null,
+          noProxy: this.configService.get<string>('NO_PROXY') || process.env.NO_PROXY || null,
+          llmHttpDebug: this.llmHttpDebug,
+        })}`,
+      );
       const model = this.createLangChainModel(modelId);
 
       const incomingMessages = this.toLangGraphMessages(promptDto);
       const userText = (promptDto as any).text as string | undefined;
       const messages = userText ? [new HumanMessage(userText), ...incomingMessages] : incomingMessages;
 
-      try {
-        const modelName = this.toProviderModelName(modelId);
-        console.log('[KG PLAN] Invoking LangChain model for planning', { modelId, modelName });
-      } catch (e) {
-        console.log('[KG PLAN] Invoking LangChain model for planning', { modelId });
-      }
+      this.logger.log(
+        `KG plan invoking LangChain model ${JSON.stringify({
+          modelId,
+          modelName: this.toProviderModelName(modelId),
+        })}`,
+      );
 
       const response = await model.invoke([
         new SystemMessage(`${this.KG_PLANNING_PROMPT}\n${this.formatSelectedNodeContext(promptDto)}`),
@@ -457,5 +518,76 @@ ${plan}
 
 
     return kgTools;
+  }
+
+  private createLoggedFetch(provider: 'nvidia' | 'nvidia-langchain'): typeof fetch {
+    return async (input, init) => {
+      const method = init?.method || 'GET';
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = new Headers(init?.headers ?? (typeof input === 'object' && 'headers' in input ? input.headers : undefined));
+      const authorization = headers.get('authorization');
+
+      if (this.llmHttpDebug) {
+        this.logger.log(
+          `${provider} request ${JSON.stringify({
+            provider,
+            method,
+            url,
+            authorization: authorization ? this.maskAuthorization(authorization) : null,
+            contentType: headers.get('content-type'),
+            httpProxy: this.configService.get<string>('HTTP_PROXY') || process.env.HTTP_PROXY || null,
+            httpsProxy: this.configService.get<string>('HTTPS_PROXY') || process.env.HTTPS_PROXY || null,
+            noProxy: this.configService.get<string>('NO_PROXY') || process.env.NO_PROXY || null,
+          })}`,
+        );
+      }
+
+      const response = await fetch(input, init);
+      const contentType = response.headers.get('content-type');
+      const location = response.headers.get('location');
+      const shouldLogBody = this.llmHttpDebug || !response.ok || !contentType?.toLowerCase().includes('application/json');
+
+      if (shouldLogBody) {
+        let preview: string | null = null;
+        try {
+          preview = (await response.clone().text()).slice(0, 500);
+        } catch (error) {
+          preview = `<<failed to read response preview: ${error instanceof Error ? error.message : String(error)}>>`;
+        }
+
+        this.logger.warn(
+          `${provider} response ${JSON.stringify({
+            provider,
+            method,
+            url,
+            status: response.status,
+            statusText: response.statusText,
+            contentType,
+            location,
+            headers: Object.fromEntries(response.headers.entries()),
+            bodyPreview: preview,
+          })}`,
+        );
+      }
+
+      return response;
+    };
+  }
+
+  private maskAuthorization(value: string) {
+    const [scheme, token] = value.split(/\s+/, 2);
+    return `${scheme || 'Bearer'} ${this.maskApiKey(token || '')}`;
+  }
+
+  private maskApiKey(value: string) {
+    if (!value) {
+      return '';
+    }
+
+    if (value.length <= 8) {
+      return `${value.slice(0, 2)}***`;
+    }
+
+    return `${value.slice(0, 4)}***${value.slice(-4)}`;
   }
 }

@@ -5,13 +5,15 @@ import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 
-import { KnowledgeGraphTab, SearchTab, UploadTab } from '@/components/explore';
+import { SearchTab, UploadTab } from '@/components/explore';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { KnowledgeGraphTabOptimus } from '@/components/explore/KnowledgeGraphTabOptimus';
 
-const ExploreKGChat = dynamic(() => import('@/components/chat/ExploreKGChat').then((module) => module.ExploreKGChat), {
-  ssr: false,
-});
+const ExploreKGChat = dynamic(
+  () => import('@/components/chat-optimus/ExploreKGChat').then((module) => module.ExploreKGChat),
+  {
+    ssr: false,
+  },
+);
 
 function ExploreContent() {
   const searchParams = useSearchParams();
@@ -68,15 +70,12 @@ function ExploreContent() {
             </TabsContent>
           </Tabs>
 
-          <div className='mt-4 h-[648px] xl:hidden'>
+          <div className='mt-4 h-[648px] min-h-0 xl:hidden'>
             <ExploreKGChat />
           </div>
           
         </div>
-        <div className='sticky top-4 hidden h-[648px] flex-col xl:flex'>
-          <div className='mt-4 h-[648px]'>
-            <KnowledgeGraphTabOptimus />
-          </div>
+        <div className='sticky top-4 hidden h-[648px] min-h-0 flex-col xl:flex'>
           <ExploreKGChat />
         </div>
         

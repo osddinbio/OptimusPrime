@@ -2,7 +2,8 @@
 
 import { ChevronsUpDownIcon, RefreshCcwIcon } from 'lucide-react';
 import React from 'react';
-import { useKGStore } from '@/lib/hooks';
+import type { NodeSizeType } from '@/lib/data';
+import { useKGStore, useStore } from '@/lib/hooks';
 import { Button } from '../ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
 import { Label } from '../ui/label';
@@ -43,7 +44,10 @@ export function NodeSizeSelector({ onPropChangeAction }: { onPropChangeAction: (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
-                onClick={() => useKGStore.setState({ selectedRadioNodeSize: undefined, selectedNodeSizeProperty: '' })}
+                onClick={() => {
+                  useKGStore.setState({ selectedRadioNodeSize: undefined, selectedNodeSizeProperty: '' });
+                  useStore.setState({ selectedRadioNodeSize: undefined, selectedNodeSizeProperty: '' });
+                }}
                 type='button'
                 variant='outline'
                 size='icon'
@@ -68,6 +72,7 @@ export function NodeSizeSelector({ onPropChangeAction }: { onPropChangeAction: (
           value={selectedCategory ?? ''}
           onValueChange={value => {
             useKGStore.setState({ selectedRadioNodeSize: value, selectedNodeSizeProperty: '' });
+            useStore.setState({ selectedRadioNodeSize: value as NodeSizeType, selectedNodeSizeProperty: '' });
           }}
         >
           {categories.map(nodeType => (

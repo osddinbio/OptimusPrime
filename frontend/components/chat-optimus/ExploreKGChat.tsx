@@ -936,22 +936,22 @@ export function ExploreKGChat() {
 
   return (
     <>
-      <div className='mt-4 flex flex-col rounded-lg border p-4 shadow-md'>
+      <div className='mt-4 flex h-full min-h-0 flex-col overflow-hidden rounded-lg border p-4 shadow-md'>
         {isChatOpen && (
-          <div className='space-y-2 p-2'>
-            <div className='fade-in animate-in duration-200'>
-              <div className='flex justify-between border-b pb-2'>
+          <div className='min-h-0 flex-1 overflow-hidden p-2'>
+            <div className='fade-in animate-in flex h-full min-h-0 flex-col space-y-2 duration-200'>
+              <div className='flex shrink-0 justify-between border-b pb-2'>
                 Explore Assistant
                 <button type='button' onClick={handleDeleteMessages} className='text-gray-500 hover:text-gray-700'>
                   <Trash2Icon className='size-5' />
                 </button>
               </div>
-              {renderMessages()}
+              <div className='min-h-0 flex-1 overflow-hidden'>{renderMessages()}</div>
             </div>
           </div>
         )}
-        <div className='mt-2 flex'>{renderPromptInput()}</div>
-        <div className='mt-2 flex'>
+        <div className='mt-2 shrink-0'>{renderPromptInput()}</div>
+        <div className='mt-2 shrink-0'>
           <center className='ml-0.5 text-gray-500 text-sm'>
             This AI assistant may occasionally generate incorrect or misleading information. We are not responsible for
             any decisions made based on the generated content. By using this service, you agree to our{' '}

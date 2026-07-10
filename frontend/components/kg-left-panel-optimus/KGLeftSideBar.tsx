@@ -91,13 +91,29 @@ export function KGLeftSideBar() {
   }, []);
 
   useEffect(() => {
-    if (!sigmaInstance) return;
-    (sigmaInstance as EventEmitter).once('loaded', () => {
-      const graph = sigmaInstance?.getGraph();
-      if (!graph || graph.order === 0) return;
-      const hasGeneNode = graph.someNode((_node, attr) => attr.nodeType === 'Gene');
-      if (hasGeneNode) setHasGeneNodes(true);
-    });
+    if (!sigmaInstance) {
+      setHasGeneNodes(false);
+      return;
+    }
+
+    const emitter = sigmaInstance as EventEmitter;
+    const syncHasGeneNodes = () => {
+      const graph = sigmaInstance.getGraph();
+      setHasGeneNodes(graph.order > 0 && graph.someNode((_node, attr) => attr.nodeType === 'Gene'));
+    };
+
+    syncHasGeneNodes();
+    emitter.on('loaded', syncHasGeneNodes);
+
+    return () => {
+      if (typeof emitter.off === 'function') {
+        emitter.off('loaded', syncHasGeneNodes);
+        return;
+      }
+      if (typeof emitter.removeListener === 'function') {
+        emitter.removeListener('loaded', syncHasGeneNodes);
+      }
+    };
   }, [sigmaInstance]);
 
   // Fetch headers when disease name changes
@@ -264,6 +280,9 @@ export function KGLeftSideBar() {
   
   function handleKGPropChange(val: string, type: 'color' | 'size') {
     useKGStore.setState({
+      [type === 'color' ? 'selectedNodeColorProperty' : 'selectedNodeSizeProperty']: val,
+    });
+    useStore.setState({
       [type === 'color' ? 'selectedNodeColorProperty' : 'selectedNodeSizeProperty']: val,
     });
   }

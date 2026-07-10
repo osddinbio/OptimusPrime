@@ -2,7 +2,8 @@
 
 import { ChevronsUpDownIcon, RefreshCcwIcon } from 'lucide-react';
 import React from 'react';
-import { useKGStore } from '@/lib/hooks';
+import type { NodeColorType } from '@/lib/data';
+import { useKGStore, useStore } from '@/lib/hooks';
 import { Button } from '../ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
 import { Label } from '../ui/label';
@@ -43,9 +44,10 @@ export function NodeColorSelector({ onPropChangeAction }: { onPropChangeAction: 
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
-                onClick={() =>
-                  useKGStore.setState({ selectedRadioNodeColor: undefined, selectedNodeColorProperty: '' })
-                }
+                onClick={() => {
+                  useKGStore.setState({ selectedRadioNodeColor: undefined, selectedNodeColorProperty: '' });
+                  useStore.setState({ selectedRadioNodeColor: undefined, selectedNodeColorProperty: '' });
+                }}
                 type='button'
                 variant='outline'
                 size='icon'
@@ -70,6 +72,7 @@ export function NodeColorSelector({ onPropChangeAction }: { onPropChangeAction: 
           value={selectedCategory ?? ''}
           onValueChange={value => {
             useKGStore.setState({ selectedRadioNodeColor: value, selectedNodeColorProperty: '' });
+            useStore.setState({ selectedRadioNodeColor: value as NodeColorType, selectedNodeColorProperty: '' });
           }}
         >
           {categories.map(nodeType => (
