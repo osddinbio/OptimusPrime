@@ -58,6 +58,26 @@ const CANDIDATE_STAGE_VALUES = [
 ] as const;
 
 const SUPPORTED_NODE_TYPES = SUPPORTED_BIOMEDICAL_NODE_TYPES;
+const EXPLICIT_GENE_STOPWORDS = new Set([
+  'AD',
+  'API',
+  'CSV',
+  'CSF',
+  'DNA',
+  'EOAD',
+  'GO',
+  'GWAS',
+  'HGNC',
+  'HTML',
+  'JSON',
+  'KEGG',
+  'PPI',
+  'PDF',
+  'RNA',
+  'STRING',
+  'TSV',
+  'URL',
+]);
 type SupportedNodeType = BiomedicalNodeType;
 type ExtractedItemKind = (typeof EXTRACTED_ITEM_KIND_VALUES)[number];
 type AcceptedSeedKind = (typeof ACCEPTED_SEED_KIND_VALUES)[number];
@@ -438,6 +458,7 @@ export class ExploreAnswerNetworkService {
     biomedicalAnswer: BiomedicalAnswer | undefined,
     model?: ModelId,
   ) {
+    const explicitGeneEntities = this.extractExplicitGeneEntities(answer);
     const structured =
       this.normalizeBiomedicalAnswer(biomedicalAnswer) ??
       (await this.runBiomedicalAnswerGeneration(query, answer, model));
@@ -453,20 +474,28 @@ export class ExploreAnswerNetworkService {
       throw new UnprocessableEntityException('A structured biomedical answer could not be generated for this query.');
     }
 
-    const initialMetrics = this.computeExtractionValidationMetrics(normalizedAnswer.answer, normalizedAnswer, false);
-    let finalAnswer = normalizedAnswer;
+    let initialAnswer = normalizedAnswer;
+    if (explicitGeneEntities.length > 0) {
+      initialAnswer = {
+        ...normalizedAnswer,
+        entities: this.mergeBiomedicalAnswerItems(normalizedAnswer.entities, explicitGeneEntities),
+      };
+    }
+
+    const initialMetrics = this.computeExtractionValidationMetrics(initialAnswer.answer, initialAnswer, false);
+    let finalAnswer = initialAnswer;
     let metrics = initialMetrics;
 
     if (!initialMetrics.extractionPassed) {
       const recovered = await this.runBiomedicalRecoveryExtraction(
         query,
-        normalizedAnswer.answer || answer,
+        initialAnswer.answer || answer,
         model,
       );
       if (recovered) {
         finalAnswer = {
-          ...normalizedAnswer,
-          entities: recovered.entities,
+          ...initialAnswer,
+          entities: this.mergeBiomedicalAnswerItems(recovered.entities, explicitGeneEntities),
           concepts: recovered.concepts,
         };
       }
@@ -482,7 +511,11 @@ export class ExploreAnswerNetworkService {
       };
     }
 
-    const llmItems = this.toExtractedItems(finalAnswer);
+    const structuredItems = this.toExtractedItems(finalAnswer);
+    const llmItems = this.mergeExtractedItems([
+      ...structuredItems,
+      ...this.extractExplicitGeneItems(answer, structuredItems.length),
+    ]);
     const heuristicIntent = this.inferHeuristicIntent(query, llmItems);
     const intent = this.mergeIntent(finalAnswer.intent, heuristicIntent, llmItems);
 
@@ -1738,6 +1771,27 @@ export class ExploreAnswerNetworkService {
     };
   }
 
+  private mergeBiomedicalAnswerItems(existing: BiomedicalAnswerItem[], additional: BiomedicalAnswerItem[]) {
+    const merged = new Map<string, BiomedicalAnswerItem>();
+
+    for (const item of [...existing, ...additional]) {
+      const normalizedName = this.cleanEntityName(item.name);
+      if (normalizedName.length < 2) {
+        continue;
+      }
+
+      const key = `${normalizedName.toLowerCase()}:${item.nodeType}`;
+      if (!merged.has(key)) {
+        merged.set(key, {
+          name: normalizedName,
+          nodeType: item.nodeType,
+        });
+      }
+    }
+
+    return [...merged.values()];
+  }
+
   private normalizeBiomedicalAnswer(answer: BiomedicalAnswer | undefined) {
     if (!answer) {
       return undefined;
@@ -1758,6 +1812,27 @@ export class ExploreAnswerNetworkService {
       items.push(this.createExtractedItem(concept, 'concept', answer.answer, items.length));
     }
     return this.mergeExtractedItems(items);
+  }
+
+  private extractExplicitGeneEntities(answerText: string): BiomedicalAnswerItem[] {
+    const genes = this.collectExplicitGeneSymbols(answerText);
+    return genes.map((name) => ({
+      name,
+      nodeType: 'Gene' as const,
+    }));
+  }
+
+  private extractExplicitGeneItems(answerText: string, startIndex: number): ExtractedItem[] {
+    return this.collectExplicitGeneSymbols(answerText).map((gene, offset) => ({
+      id: `explicit-gene-${startIndex + offset}`,
+      name: gene,
+      originalName: gene,
+      canonicalName: gene,
+      suggestedNodeType: 'Gene' as const,
+      confidence: 0.96,
+      kind: 'entity' as const,
+      mentionCount: this.countItemMentions(answerText, gene, gene),
+    }));
   }
 
   private createExtractedItem(
@@ -2011,6 +2086,36 @@ export class ExploreAnswerNetworkService {
       }
     }
     return this.toTitleCase(cleaned);
+  }
+
+  private collectExplicitGeneSymbols(answerText: string) {
+    const symbols = new Set<string>();
+    const matches =
+      answerText.match(/\b[A-Z0-9]{2,10}(?:-[A-Z0-9]{1,10})?(?:\s*\/\s*[A-Z0-9]{2,10}(?:-[A-Z0-9]{1,10})?)*\b/g) ?? [];
+
+    for (const match of matches) {
+      for (const rawSymbol of match.split('/')) {
+        const symbol = rawSymbol.trim().replace(/[.,;:()]+$/g, '');
+        if (!this.isLikelyGeneSymbol(symbol)) {
+          continue;
+        }
+        symbols.add(symbol);
+      }
+    }
+
+    return [...symbols];
+  }
+
+  private isLikelyGeneSymbol(value: string) {
+    if (!/^[A-Z0-9]{2,10}(?:-[A-Z0-9]{1,10})?$/.test(value)) {
+      return false;
+    }
+
+    if (EXPLICIT_GENE_STOPWORDS.has(value)) {
+      return false;
+    }
+
+    return /[A-Z]/.test(value) && /\d/.test(value) ? true : value.length >= 4;
   }
 
   private countItemMentions(answerText: string, originalName: string, canonicalName: string) {
