@@ -577,19 +577,17 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                         </React.Fragment>
                       )}
 
-                      {messageIndex >= messages.length - 3 &&
-                        reasoningParts.map((part, i) => (
-                          <Reasoning
-                            key={`${message.id}-reasoning-${i}`}
-                            className='w-full'
-                            isStreaming={status === 'streaming' && message.id === messages.at(-1)?.id}
-                          >
-                            <ReasoningTrigger />
-                            <ReasoningContent className='rounded-md border p-2 text-black'>
-                              {part.text}
-                            </ReasoningContent>
-                          </Reasoning>
-                        ))}
+                      {messageIndex >= messages.length - 3 && reasoningParts.length > 0 && (
+                        <Reasoning
+                          className='w-full'
+                          isStreaming={status === 'streaming' && message.id === messages.at(-1)?.id}
+                        >
+                          <ReasoningTrigger />
+                          <ReasoningContent className='rounded-md border p-2 text-black'>
+                            {reasoningParts.map((part) => part.text).join('\n\n')}
+                          </ReasoningContent>
+                        </Reasoning>
+                      )}
                     </React.Fragment>
                   );
                 })()}
