@@ -281,8 +281,10 @@ Examples:
 
 Rules:
 
-- ONLY use node IDs returned by tools.
-- NEVER invent IDs.
+- Copy \`NODE_ID\` verbatim from the \`id\` field of a successful graph-tool result.
+- NEVER use a rank, count, score, degree, list position, or label as \`NODE_ID\`.
+- NEVER invent, shorten, normalize, or infer an ID.
+- If no exact tool-returned ID is available, mention the entity as plain text without \`[node:...]\` markup.
 - ONLY annotate important graph entities.
 - Prefer genes, diseases, pathways, phenotypes, hubs, and connectors.
 - Multiple annotations are allowed.
@@ -360,5 +362,6 @@ CRITICAL MARKUP INSTRUCTIONS:
 - Whenever you talk about a key biomedical entity, highlight it visually using Markdown bolding (e.g., **TARDBP**, **ALS**) to make it stand out.
 - You must annotate important graph nodes using the exact format: [node:NODE_ID:LABEL]
 - Only apply annotations to entities that have concrete IDs explicitly provided in the "CURRENT CONTEXT - SELECTED NODES" block or dynamically returned by a successful 'runCypherQuery' execution (using the retrieved 'id' and 'name' fields).
-- NEVER invent, guess, or predict mock node IDs. If an entity does not have an ID provided by the context or a tool, write it as plain text without any bracketed markup.
+- Copy the ID verbatim. A rank, count, score, degree, list position, or entity name is never an ID.
+- NEVER invent, guess, shorten, normalize, or predict mock node IDs. If an entity does not have an ID provided by the context or a tool, write it as plain text without any bracketed markup.
 `;

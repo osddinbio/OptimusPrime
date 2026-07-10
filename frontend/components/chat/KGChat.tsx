@@ -235,23 +235,38 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     return parts;
   };
 
-  const focusNode = React.useCallback((nodeId: string) => {
+  const focusNode = React.useCallback((nodeId: string, label: string) => {
     const sigma = useKGStore.getState().sigmaInstance;
     if (!sigma) return;
 
     const graph = sigma.getGraph();
-    if (!graph.hasNode(nodeId)) {
-      toast.error('Node not found');
-      return;
+    let resolvedNodeId = nodeId;
+
+    if (!graph.hasNode(resolvedNodeId)) {
+      const normalizedLabel = label.trim().toLowerCase();
+      const labelMatch = graph.nodes().find((candidateId) => {
+        const candidateLabel = graph.getNodeAttribute(candidateId, 'label');
+        return (
+          candidateId.trim().toLowerCase() === normalizedLabel ||
+          (typeof candidateLabel === 'string' && candidateLabel.trim().toLowerCase() === normalizedLabel)
+        );
+      });
+
+      if (!labelMatch) {
+        console.warn(`Annotated node could not be resolved: id="${nodeId}", label="${label}"`);
+        return;
+      }
+
+      resolvedNodeId = labelMatch;
     }
 
-    graph.updateNodeAttributes(nodeId, (attrs) => {
+    graph.updateNodeAttributes(resolvedNodeId, (attrs) => {
       attrs.highlighted = true;
       attrs.zIndex = 100;
       return attrs;
     });
 
-    const pos = sigma.getNodeDisplayData(nodeId);
+    const pos = sigma.getNodeDisplayData(resolvedNodeId);
 
     if (pos && typeof pos.x === 'number' && typeof pos.y === 'number') {
       sigma.getCamera().animate(
@@ -259,8 +274,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         { duration: 500 }
       );
     } else {
-      console.warn(`Node centering skipped: Coordinates missing for "${nodeId}".`, pos);
-      toast.error('Unable to center: Layout coordinates unavailable.');
+      console.warn(`Node centering skipped: Coordinates missing for "${resolvedNodeId}".`, pos);
     }
 
     sigma.refresh();
@@ -286,7 +300,13 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         const currentRadioOptions = useStore.getState().radioOptions;
 
         if (!currentSigmaInstance) {
-          throw new Error('Graph not loaded. Please upload or load a knowledge graph first.');
+          addToolOutput({
+            tool: toolCall.toolName,
+            toolCallId: toolCall.toolCallId,
+            state: 'output-error',
+            errorText: 'Graph is not loaded.',
+          });
+          return;
         }
 
         const graph = currentSigmaInstance.getGraph();
@@ -360,10 +380,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           }
         } catch (error) {
           const errorText = error instanceof Error ? error.message : String(error);
-          toast.error('Tool execution failed', {
-            description: errorText,
-            cancel: { label: 'Close', onClick() {} },
-          });
+          console.warn(`KG tool '${toolCall.toolName}' failed:`, errorText);
 
           addToolOutput({
             tool: toolCall.toolName,
@@ -652,7 +669,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                                       return (
                                         <button
                                           key={index}
-                                          onClick={() => focusNode(part.id)}
+                                          onClick={() => focusNode(part.id, part.label)}
                                           className='mx-1 inline-flex cursor-pointer rounded-full bg-blue-100 px-2 py-0.5 text-sm font-medium text-blue-700 transition hover:bg-blue-200 align-middle'
                                         >
                                           {part.label}
@@ -695,18 +712,17 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                         </React.Fragment>
                       )}
 
-                      {reasoningParts.map((part, i) => (
+                      {reasoningParts.length > 0 && (
                         <Reasoning
-                          key={`${message.id}-reasoning-${i}`}
                           className='w-full'
                           isStreaming={status === 'streaming' && message.id === messages.at(-1)?.id}
                         >
                           <ReasoningTrigger />
                           <ReasoningContent className='rounded-md border p-2 text-black'>
-                            {part.text}
+                            {reasoningParts.map((part) => part.text).join('\n\n')}
                           </ReasoningContent>
                         </Reasoning>
-                      ))}
+                      )}
 
                       {/* Explicit identifier look-back extracts matching data directly from preceding user turn */}
                       {!isFastMode && message.role === 'assistant' && (() => {

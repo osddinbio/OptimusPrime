@@ -134,7 +134,7 @@ export class LangGraphService implements OnModuleDestroy, OnModuleInit {
 IMPORTANT NODE ANNOTATION RULES:
 Whenever you mention any graph entities discovered from tools, annotate them using: [node:NODE_ID:LABEL]
 Examples: [node:gene_123:TP53], [node:disease_42:Breast Cancer]
-Rules: Only use IDs returned by tools. Never invent IDs.
+Rules: Copy NODE_ID verbatim from a successful graph tool's id field. Never use a rank, count, score, degree, list position, or label as an ID. Never invent, shorten, normalize, or infer IDs. If an exact tool-returned ID is unavailable, use plain text without node markup.
 `;
 
   private readonly SYSTEM_PROMPT = SYSTEM_PROMPT;
