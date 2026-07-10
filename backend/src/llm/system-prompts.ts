@@ -14,6 +14,8 @@ Response requirements:
 - use canonical biomedical names when possible
 - do not invent evidence, mechanisms, or entities
 - do not defer the answer just because a knowledge-graph view could also be useful
+- do not include code snippets, Python, JSON examples, pseudo-code, CSV schemas, or step-by-step workflows unless the user explicitly asks for them
+- do not suggest external visualization tools, export formats, or implementation tutorials unless the user explicitly asks for them
 
 If the answer is uncertain or depends on context, say so clearly and keep the explanation grounded.`;
 
@@ -171,11 +173,15 @@ Output contract:
 
 Rules:
 - Answer the biomedical question directly in concise, informative prose.
+- Keep the answer focused on the requested biomedical content only.
+- Do not include code snippets, Python, pseudo-code, table schemas, tool instructions, export instructions, or workflow/tutorial sections unless the user explicitly asks for them.
+- Do not recommend Cytoscape, NetworkX, Neo4j, STRING API usage, or implementation details unless the user explicitly asks for them.
 - Extract only graph-worthy biomedical items.
 - Use canonical biomedical names when possible.
 - Include biologically meaningful abbreviations only when they are useful graph seeds.
 - Include genes, diseases, drugs, pathways, biological processes, phenotypes, anatomy, molecular functions, cellular components, and exposures when they materially support the answer.
 - Do not return sentences, claims, verbs, or generic filler phrases as entities or concepts.
+- When the answer lists genes, diseases, drugs, or pathways, return each item separately in entities or concepts. Never collapse multiple genes into one string such as "PSEN1/PSEN2" or "MS4A6A / MS4A4E".
 - Concepts are for graph-worthy mechanisms or process-level nodes.
 - Infer intent from the user query, not from hidden graph state.
 - focusNodeTypes should reflect the node classes the user most directly asked for.
@@ -214,6 +220,9 @@ export function buildExploreBiomedicalAnswerPrompt(query: string, draftAnswer?: 
     '',
     'Use canonical biomedical names when possible.',
     'Extract only graph-worthy biomedical entities and concepts.',
+    'Answer directly. Do not include code snippets, Python, pseudo-code, implementation steps, or workflow/tutorial sections unless the user explicitly asks for them.',
+    'Do not recommend external visualization tools or APIs unless the user explicitly asks for them.',
+    'When listing genes or other seed entities, return each one separately. Never combine multiple genes into one entity string.',
     'Do not return sentences, verbs, claims, or generic filler phrases as entities or concepts.',
     'Generate the answer and graph entities together rather than deriving one from the other later.',
     'Entities and concepts are mandatory outputs whenever the answer contains graph-worthy biomedical content.',

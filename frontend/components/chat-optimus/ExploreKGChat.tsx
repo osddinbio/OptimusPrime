@@ -11,10 +11,8 @@ import {
   Loader2Icon,
   RefreshCcwIcon,
   Trash2Icon,
-  CrownIcon,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import React from 'react';
 import { toast } from 'sonner';
 import { saveGraphAgentHandoffSnapshot } from '@/lib/graph-agent-handoff';
@@ -24,7 +22,6 @@ import type {
   GraphAgentUIMessage,
   GraphEvidenceBundle,
 } from '@/lib/graph-agent-types';
-import { LLM_MODELS } from '@/lib/data';
 import { generateSessionId, getUserId } from '@/lib/langfuse-tracking';
 import { clearPersistedKnowledgeGraph } from '@/lib/optimuskg';
 import { cn, envURL, llmApiBaseURL } from '@/lib/utils';
@@ -51,7 +48,6 @@ import {
   ModelSelectorItem,
   ModelSelectorList,
   ModelSelectorLogo,
-  ModelSelectorLogoGroup,
   ModelSelectorName,
   ModelSelectorTrigger,
 } from '../ai-elements/model-selector';
@@ -75,16 +71,24 @@ import {
 } from '../ai-elements/prompt-input';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '../ai-elements/reasoning';
 
-import { Input } from '../ui/input';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '../ui/dialog';
 import { Button } from '../ui/button';
+
+const OPTIMUS_KG_MODELS = [
+  {
+    id: 'nvidia:openai/gpt-oss-120b',
+    name: 'GPT-OSS (120B)',
+  },
+  {
+    id: 'nvidia:meta/llama-3.3-70b-instruct',
+    name: 'Llama 3.3 (70B Instruct)',
+  },
+  {
+    id: 'nvidia:deepseek-ai/deepseek-r1-0528',
+    name: 'DeepSeek R1 (0528)',
+  },
+] as const;
+
+type OptimusKgModelId = (typeof OPTIMUS_KG_MODELS)[number]['id'];
 
 type CheckpointType = {
   id: string;
@@ -287,6 +291,19 @@ function graphAgentApiBaseUrl() {
   return llmBase.replace(/\/llm$/, '');
 }
 
+function formatGraphAgentErrorMessage(error: unknown, fallback: string) {
+  const message = error instanceof Error ? error.message?.trim() : '';
+  if (!message) {
+    return fallback;
+  }
+
+  if (message.startsWith('{') || message.includes('"statusCode":400') || message.includes('Validation failed')) {
+    return fallback;
+  }
+
+  return message;
+}
+
 async function postJson<T>(path: string, body: Record<string, unknown>): Promise<T> {
   const response = await fetch(`${graphAgentApiBaseUrl()}${path}`, {
     method: 'POST',
@@ -386,16 +403,11 @@ function toGraphAgentMessages(
 }
 
 export function ExploreKGChat() {
-  const router = useRouter();
   const [isChatOpen, setIsChatOpen] = React.useState(false);
-  const [model, setModel] = React.useState<(typeof LLM_MODELS)[number]['id']>(LLM_MODELS[0].id);
+  const [model, setModel] = React.useState<OptimusKgModelId>(OPTIMUS_KG_MODELS[0].id);
   const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
-  const [apiDialogOpen, setApiDialogOpen] = React.useState(false);
-  const [apiKey, setApiKey] = React.useState('');
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
   const [networkByMessageId, setNetworkByMessageId] = React.useState<Record<string, AssistantNetworkState>>({});
-  const [handoffState, setHandoffState] = React.useState<{ message: string } | null>(null);
-  const [, startRouteTransition] = React.useTransition();
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const preparedAssistantIds = React.useRef(new Set<string>());
   const messagesRef = React.useRef<ExploreChatMessage[]>([]);
@@ -409,7 +421,7 @@ export function ExploreKGChat() {
     onError(error) {
       toast.error('Failed to fetch response from LLM', {
         cancel: { label: 'Close', onClick() {} },
-        description: error.message || 'LLM server is not responding. Please try again later.',
+        description: formatGraphAgentErrorMessage(error, 'LLM server is not responding. Please try again later.'),
       });
     },
   });
@@ -482,7 +494,7 @@ export function ExploreKGChat() {
           [assistantMessageId]: {
             ...prev[assistantMessageId],
             status: 'error',
-            errorMessage: error instanceof Error ? error.message : 'Failed to prepare network.',
+            errorMessage: formatGraphAgentErrorMessage(error, 'Failed to prepare network.'),
           },
         }));
       }
@@ -539,7 +551,6 @@ export function ExploreKGChat() {
           model,
           sessionId,
           userId: getUserId(),
-          apiKey: apiKey || undefined,
         },
       },
     );
@@ -577,7 +588,6 @@ export function ExploreKGChat() {
           errorMessage: undefined,
         },
       }));
-      setHandoffState({ message: 'Loading the prepared graph...' });
 
       try {
         const payload = await postJson<BuildNetworkResponse>('/graph-agent/explore/build-network', {
@@ -596,27 +606,23 @@ export function ExploreKGChat() {
           messages: graphMessages,
         });
 
-        startRouteTransition(() => {
-          window.open('/knowledge-graph', '_blank');
-        
-        });
+        window.open('/knowledge-graph-optimus', '_blank', 'noopener,noreferrer');
       } catch (error) {
-        setHandoffState(null);
         setNetworkByMessageId((prev) => ({
           ...prev,
           [assistantMessageId]: {
             ...prev[assistantMessageId],
             status: 'ready',
-            errorMessage: error instanceof Error ? error.message : 'Failed to build network.',
+            errorMessage: formatGraphAgentErrorMessage(error, 'Failed to build network.'),
           },
         }));
         toast.error('Failed to build the knowledge graph', {
           cancel: { label: 'Close', onClick() {} },
-          description: error instanceof Error ? error.message : 'Network construction failed.',
+          description: formatGraphAgentErrorMessage(error, 'Network construction failed.'),
         });
       }
     },
-    [model, networkByMessageId, router, sessionId],
+    [model, networkByMessageId, sessionId],
   );
 
   const renderPreparedNetworkAction = (message: UIMessage) => {
@@ -842,29 +848,10 @@ export function ExploreKGChat() {
     </Conversation>
   );
 
-  const selectedModelData = LLM_MODELS.find((entry) => entry.id === model);
+  const selectedModelData = OPTIMUS_KG_MODELS.find((entry) => entry.id === model);
 
   const renderPromptInput = () => (
     <PromptInputProvider>
-      <Dialog open={apiDialogOpen} onOpenChange={setApiDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>OpenAI API Key</DialogTitle>
-            <DialogDescription>
-              Please provide your OpenAI API key to use this model.
-            </DialogDescription>
-          </DialogHeader>
-          <Input 
-            type="password" 
-            placeholder="API Key (Optional)" 
-            value={apiKey} 
-            onChange={(e) => setApiKey(e.target.value)}
-          />
-          <DialogFooter>
-            <Button onClick={() => setApiDialogOpen(false)}>Save</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
       <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
         <PromptInputAttachments>{(attachment) => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
         <PromptInputBody>
@@ -882,11 +869,10 @@ export function ExploreKGChat() {
             <ModelSelector onOpenChange={setModelSelectorOpen} open={modelSelectorOpen}>
               <ModelSelectorTrigger asChild>
                 <PromptInputButton>
-                  {selectedModelData?.chefSlug && <ModelSelectorLogo provider={selectedModelData.chefSlug} />}
+                  <ModelSelectorLogo provider='nvidia' />
                   {selectedModelData && (
-                    <ModelSelectorName className="flex items-center gap-1.5">
+                    <ModelSelectorName className='flex items-center gap-1.5'>
                       <span>{selectedModelData.name}</span>
-                      {selectedModelData.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
                     </ModelSelectorName>
                   )}
                 </PromptInputButton>
@@ -895,35 +881,22 @@ export function ExploreKGChat() {
                 <ModelSelectorInput placeholder='Search models...' />
                 <ModelSelectorList>
                   <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
-                  {['OpenAI'].map((chef) => (
-                    <ModelSelectorGroup heading={chef} key={chef}>
-                      {LLM_MODELS.filter((entry) => entry.chef === chef).map((entry) => (
-                        <ModelSelectorItem
-                          key={entry.id}
-                          onSelect={() => {
-                            setModel(entry.id);
-                            setModelSelectorOpen(false);
-                            setApiDialogOpen(true);
-                          }}
-                          value={entry.id}
-                        >
-                          <ModelSelectorLogo provider={entry.chefSlug} />
-                          <ModelSelectorName>
-                            <div className='flex items-center gap-1.5'>
-                              <span>{entry.name}</span>
-                              {entry.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
-                            </div>
-                          </ModelSelectorName>
-                          <ModelSelectorLogoGroup>
-                            {entry.providers.map((provider) => (
-                              <ModelSelectorLogo key={provider} provider={provider} />
-                            ))}
-                          </ModelSelectorLogoGroup>
-                          {model === entry.id ? <CheckIcon className='ml-auto size-4' /> : <div className='ml-auto size-4' />}
-                        </ModelSelectorItem>
-                      ))}
-                    </ModelSelectorGroup>
-                  ))}
+                  <ModelSelectorGroup heading='NVIDIA'>
+                    {OPTIMUS_KG_MODELS.map((entry) => (
+                      <ModelSelectorItem
+                        key={entry.id}
+                        onSelect={() => {
+                          setModel(entry.id);
+                          setModelSelectorOpen(false);
+                        }}
+                        value={entry.id}
+                      >
+                        <ModelSelectorLogo provider='nvidia' />
+                        <ModelSelectorName>{entry.name}</ModelSelectorName>
+                        {model === entry.id ? <CheckIcon className='ml-auto size-4' /> : <div className='ml-auto size-4' />}
+                      </ModelSelectorItem>
+                    ))}
+                  </ModelSelectorGroup>
                 </ModelSelectorList>
               </ModelSelectorContent>
             </ModelSelector>
@@ -966,15 +939,6 @@ export function ExploreKGChat() {
           </center>
         </div>
       </div>
-      {handoffState && (
-        <div className='fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm'>
-          <div className='flex min-w-[280px] flex-col items-center gap-3 rounded-2xl border border-sky-200/20 bg-slate-900 px-8 py-7 text-center text-white shadow-2xl'>
-            <Loader2Icon className='size-8 animate-spin text-sky-300' />
-            <div className='font-semibold text-lg'>Loading Knowledge Graph</div>
-            <div className='text-sm text-slate-300'>{handoffState.message}</div>
-          </div>
-        </div>
-      )}
     </>
   );
 }
