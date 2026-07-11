@@ -74,13 +74,14 @@ function ExploreContent() {
           <div className='mt-4 h-[648px] min-h-0 xl:hidden'>
             <ExploreKGChat />
           </div>
-          
+
         </div>
-        <div className='sticky top-2 hidden flex-col xl:flex'>
-          <div className='shrink-0'>
+        <div className="sticky top-2 hidden h-full xl:flex xl:flex-col">
+          <div className="shrink-0">
             <KnowledgeGraphTabOptimus />
           </div>
-          <div className='min-h-0 flex-1 '>
+
+          <div className="mt-4 flex-1 overflow-hidden">
             <ExploreKGChat />
           </div>
         </div>
