@@ -12,14 +12,14 @@ import type { EdgeAttributes, NodeAttributes } from '../interface';
  * These take priority over auto-generated colors
  */
 export const PREDEFINED_TYPE_COLORS: Record<string, string> = {
-  Gene: '#4285F4',        // Google Blue
+  Gene: '#34A853',        // Google Green
   Disease: '#EA4335',     // Google Red
-  Protein: '#34A853',     // Google Green
+  Protein: '#00ACC1',     // Material Cyan
   Pathways: '#FFCE44',    // Google Yellow
-  Drug: '#A142F4',        // Google Purple
-  Phenotypes: '#E91E63',  // Material Pink
-  Tissue: '#00ACC1',      // Material Cyan
-  CellType: '#7CB342',    // Material Lime Green
+  Drug: '#FB8C00',        // Material Orange
+  Phenotypes: '#8E24AA',  // Material Deep Purple
+  Tissue: '#795548',      // Material Brown
+  CellType: '#7CB342',    // Material Lime
 };
 
 /**
