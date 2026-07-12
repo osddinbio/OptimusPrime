@@ -12,14 +12,14 @@ import type { EdgeAttributes, NodeAttributes } from '../interface';
  * These take priority over auto-generated colors
  */
 export const PREDEFINED_TYPE_COLORS: Record<string, string> = {
-  Gene: '#3b82f6', // blue-500
-  Disease: '#ef4444', // red-500
-  Protein: '#10b981', // green-500
-  Pathways: '#f59e0b', // amber-500
-  Drug: '#8b5cf6', // violet-500
-  Phenotypes: '#ec4899', // pink-500
-  Tissue: '#06b6d4', // cyan-500
-  CellType: '#14b8a6', // teal-500
+  Gene: '#4285F4',        // Google Blue
+  Disease: '#EA4335',     // Google Red
+  Protein: '#34A853',     // Google Green
+  Pathways: '#FFCE44',    // Google Yellow
+  Drug: '#A142F4',        // Google Purple
+  Phenotypes: '#E91E63',  // Material Pink
+  Tissue: '#00ACC1',      // Material Cyan
+  CellType: '#7CB342',    // Material Lime Green
 };
 
 /**
@@ -27,56 +27,56 @@ export const PREDEFINED_TYPE_COLORS: Record<string, string> = {
  * Generated from various hue ranges to ensure visual distinction
  */
 export const DYNAMIC_COLOR_PALETTE = [
-  '#ef4444',
-  '#f97316',
-  '#f59e0b',
-  '#eab308',
-  '#84cc16',
-  '#22c55e',
-  '#10b981',
-  '#14b8a6',
-  '#06b6d4',
-  '#0ea5e9',
-  '#3b82f6',
-  '#6366f1',
-  '#8b5cf6',
-  '#a855f7',
-  '#d946ef',
-  '#ec4899',
-  '#f43f5e',
-  '#fb7185',
-  '#fda4af',
-  '#fbbf24',
-  '#a3e635',
-  '#4ade80',
-  '#34d399',
-  '#2dd4bf',
-  '#22d3ee',
-  '#38bdf8',
-  '#60a5fa',
-  '#818cf8',
-  '#a78bfa',
-  '#c084fc',
-  '#e879f9',
-  '#f472b6',
-  '#fb923c',
-  '#fdba74',
-  '#fcd34d',
-  '#bef264',
-  '#86efac',
-  '#6ee7b7',
-  '#5eead4',
-  '#7dd3fc',
-  '#93c5fd',
-  '#a5b4fc',
-  '#c4b5fd',
-  '#d8b4fe',
-  '#f0abfc',
-  '#f9a8d4',
-  '#fca5a5',
-  '#fed7aa',
-  '#fde68a',
-  '#d9f99d',
+  '#FF0000', // Red
+  '#00FF00', // Lime
+  '#0000FF', // Blue
+  '#FFFF00', // Yellow
+  '#FF00FF', // Magenta
+  '#00FFFF', // Cyan
+  '#FFA500', // Orange
+  '#800080', // Purple
+  '#008000', // Green
+  '#800000', // Maroon
+  '#000080', // Navy
+  '#808000', // Olive
+  '#008080', // Teal
+  '#FF1493', // Deep Pink
+  '#DC143C', // Crimson
+  '#00CED1', // Dark Turquoise
+  '#32CD32', // Lime Green
+  '#FFD700', // Gold
+  '#FF4500', // Orange Red
+  '#4B0082', // Indigo
+  '#7FFF00', // Chartreuse
+  '#1E90FF', // Dodger Blue
+  '#FF69B4', // Hot Pink
+  '#00FA9A', // Medium Spring Green
+  '#8A2BE2', // Blue Violet
+  '#FF6347', // Tomato
+  '#40E0D0', // Turquoise
+  '#B22222', // Firebrick
+  '#ADFF2F', // Green Yellow
+  '#FF8C00', // Dark Orange
+  '#6A5ACD', // Slate Blue
+  '#20B2AA', // Light Sea Green
+  '#C71585', // Medium Violet Red
+  '#4682B4', // Steel Blue
+  '#9ACD32', // Yellow Green
+  '#D2691E', // Chocolate
+  '#00BFFF', // Deep Sky Blue
+  '#9932CC', // Dark Orchid
+  '#FFB300', // Amber
+  '#2E8B57', // Sea Green
+  '#E91E63', // Pink
+  '#3F51B5', // Indigo Blue
+  '#CDDC39', // Lime Yellow
+  '#009688', // Material Teal
+  '#795548', // Brown
+  '#673AB7', // Deep Purple
+  '#F44336', // Material Red
+  '#03A9F4', // Light Blue
+  '#8BC34A', // Light Green
+  '#FFC107', // Material Amber
 ];
 
 /**
