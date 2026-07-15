@@ -5,16 +5,17 @@ import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 
+import { Chat } from '@/components/chat';
 import { SearchTab, UploadTab } from '@/components/explore';
-import { KnowledgeGraphTabOptimus } from '@/components/explore/KnowledgeGraphTabOptimus';
+// import { KnowledgeGraphTabOptimus } from '@/components/explore/KnowledgeGraphTabOptimus';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
-const ExploreKGChat = dynamic(
-  () => import('@/components/chat-optimus/ExploreKGChat').then((module) => module.ExploreKGChat),
-  {
-    ssr: false,
-  },
-);
+// const ExploreKGChat = dynamic(
+//   () => import('@/components/chat-optimus/ExploreKGChat').then((module) => module.ExploreKGChat),
+//   {
+//     ssr: false,
+//   },
+// );
 
 function ExploreContent() {
   const searchParams = useSearchParams();
@@ -71,19 +72,12 @@ function ExploreContent() {
             </TabsContent>
           </Tabs>
 
-          <div className='mt-4 h-[648px] min-h-0 xl:hidden'>
-            <ExploreKGChat />
+          <div className='mt-4 h-[648px] xl:hidden'>
+            <Chat />
           </div>
-
         </div>
-        <div className="sticky top-2 hidden h-full xl:flex xl:flex-col">
-          <div className="shrink-0">
-            <KnowledgeGraphTabOptimus />
-          </div>
-
-          <div className="mt-4 flex-1 overflow-hidden">
-            <ExploreKGChat />
-          </div>
+        <div className='sticky top-4 hidden h-[648px] flex-col xl:flex'>
+          <Chat />
         </div>
       </div>
     </div>
