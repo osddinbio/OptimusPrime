@@ -92,9 +92,12 @@ INTERACTION GUIDELINES:
 REMEMBER: You are driving a powerful visualization dashboard. Your tool calls directly update the user's screen. Make it dynamic and interactive.`;
 
   generateResponseStream(promptDto: PromptDto) {
-    const model = this.modelProviderService.resolveModel(promptDto.model, 'high');
+    // OpenAI models are bring-your-own-key and bypass the nvidia-only resolveModel() default
+    const model = promptDto.model?.startsWith('openai:')
+      ? promptDto.model
+      : this.modelProviderService.resolveModel(promptDto.model, 'high');
     const isReasoning = this.modelProviderService.isReasoningModel(model);
-    const modelRegistry = this.modelProviderService.getRegistry();
+    const modelRegistry = this.modelProviderService.getRegistryForModel(model, promptDto.apiKey);
     if (!modelRegistry) {
       throw new Error('Model registry is unavailable');
     }
@@ -134,7 +137,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     const messages = convertToModelMessages((promptDto.messages as UIMessage[]) ?? []);
 
     const options: any = {
-      model: modelRegistry.languageModel(model),
+      model: (modelRegistry as any).languageModel(model),
       system: systemPrompt, // Extracted to top-level property option
       messages,
       experimental_telemetry: {

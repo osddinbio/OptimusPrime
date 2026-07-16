@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createOpenAICompatible, type OpenAICompatibleProvider } from '@ai-sdk/openai-compatible';
+import { createOpenAI } from '@ai-sdk/openai';
 import { createProviderRegistry, type ProviderRegistryProvider } from 'ai';
 import { MODEL_DEFINITIONS, MODEL_ID_LIST, type ModelId } from './model.constants';
 
@@ -49,8 +50,9 @@ export class ModelProviderService {
     if (customApiKey) {
       this.logProviderBootstrap('openai', this.openaiBaseUrl, customApiKey);
       return createProviderRegistry({
-        openai: createOpenAICompatible({
-          name: 'openai',
+        // Uses the official OpenAI provider (not openai-compatible) since it knows which
+        // models are reasoning models and swaps max_tokens for max_completion_tokens accordingly.
+        openai: createOpenAI({
           apiKey: customApiKey,
           baseURL: this.openaiBaseUrl,
           fetch: this.createLoggedFetch('openai'),
@@ -58,6 +60,22 @@ export class ModelProviderService {
       });
     }
     return this.modelRegistry;
+  }
+
+  /**
+   * Resolves the registry that owns `model`. OpenAI models are bring-your-own-key:
+   * the caller must supply the key the user entered in the model selector.
+   */
+  getRegistryForModel(model: string, customApiKey?: string) {
+    if (model.startsWith('openai:')) {
+      if (!customApiKey) {
+        throw new Error(
+          'An OpenAI API key is required to use this model. Please add your API key in the model selector.',
+        );
+      }
+      return this.getRegistry(customApiKey);
+    }
+    return this.getRegistry();
   }
 
   resolveModel(model?: string, reasoningLevel: ReasoningLevel = 'low'): `nvidia:${string}` {

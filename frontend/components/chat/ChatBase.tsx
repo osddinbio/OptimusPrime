@@ -2,7 +2,7 @@
 
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
-import { BookmarkIcon, CheckIcon, RefreshCcwIcon, CrownIcon } from 'lucide-react';
+import { BookmarkIcon, CheckIcon, RefreshCcwIcon, CrownIcon, KeyRoundIcon } from 'lucide-react';
 import React from 'react';
 import { toast } from 'sonner';
 import { LLM_MODELS } from '@/lib/data';
@@ -72,6 +72,23 @@ type CheckpointType = {
   messageCount: number;
 };
 
+const API_KEY_STORAGE_PREFIX = 'tbep:llm-api-key:';
+
+function readStoredApiKey(provider: string): string {
+  if (typeof window === 'undefined') return '';
+  return window.localStorage.getItem(`${API_KEY_STORAGE_PREFIX}${provider}`) ?? '';
+}
+
+function writeStoredApiKey(provider: string, apiKey: string) {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(`${API_KEY_STORAGE_PREFIX}${provider}`, apiKey);
+}
+
+function removeStoredApiKey(provider: string) {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem(`${API_KEY_STORAGE_PREFIX}${provider}`);
+}
+
 export interface ChatBaseProps {
   onChatOpen?: (isOpen: boolean) => void;
   children?: (props: ChatBaseRenderProps) => React.ReactNode;
@@ -105,8 +122,90 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
   const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
   const [apiDialogOpen, setApiDialogOpen] = React.useState(false);
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
-  const [apiKey, setApiKey] = React.useState('');
+  // API keys are stored per-provider (e.g. "openai") so switching models doesn't lose a previously entered key
+  const [apiKeys, setApiKeys] = React.useState<Record<string, string>>({});
+  const [pendingModelId, setPendingModelId] = React.useState<(typeof LLM_MODELS)[number]['id'] | null>(null);
+  const [apiKeyInput, setApiKeyInput] = React.useState('');
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
+
+  // Load any previously saved API keys from this browser on mount
+  React.useEffect(() => {
+    const loaded: Record<string, string> = {};
+    for (const m of LLM_MODELS) {
+      const stored = readStoredApiKey(m.chefSlug);
+      if (stored) loaded[m.chefSlug] = stored;
+    }
+    setApiKeys(loaded);
+  }, []);
+
+  const pendingModelData = LLM_MODELS.find(m => m.id === pendingModelId);
+
+  const openApiKeyDialog = React.useCallback((modelId: (typeof LLM_MODELS)[number]['id']) => {
+    const target = LLM_MODELS.find(m => m.id === modelId);
+    if (!target) return;
+    setPendingModelId(modelId);
+    setApiKeyInput(apiKeys[target.chefSlug] ?? '');
+    setModelSelectorOpen(false);
+    setApiDialogOpen(true);
+  }, [apiKeys]);
+
+  const selectModel = React.useCallback((modelId: (typeof LLM_MODELS)[number]['id']) => {
+    const target = LLM_MODELS.find(m => m.id === modelId);
+    if (!target) return;
+    if (target.requiresApiKey && !apiKeys[target.chefSlug]) {
+      openApiKeyDialog(modelId);
+      return;
+    }
+    setModel(modelId);
+    setModelSelectorOpen(false);
+  }, [apiKeys, openApiKeyDialog]);
+
+  const handleSaveApiKey = () => {
+    const trimmed = apiKeyInput.trim();
+    if (!trimmed) {
+      toast.error('API key required', {
+        description: `Enter a valid ${pendingModelData?.chef ?? ''} API key to use this model.`,
+      });
+      return;
+    }
+    const provider = pendingModelData?.chefSlug;
+    if (!provider) return;
+
+    writeStoredApiKey(provider, trimmed);
+    setApiKeys(prev => ({ ...prev, [provider]: trimmed }));
+    if (pendingModelId) setModel(pendingModelId);
+    setApiDialogOpen(false);
+    setPendingModelId(null);
+    toast.success('API key saved', { description: 'Your key is stored only in this browser.' });
+  };
+
+  const handleApiDialogOpenChange = (open: boolean) => {
+    setApiDialogOpen(open);
+    if (!open) setPendingModelId(null);
+  };
+
+  const handleDeleteApiKey = React.useCallback(() => {
+    const provider = pendingModelData?.chefSlug;
+    if (!provider) return;
+
+    removeStoredApiKey(provider);
+    setApiKeys(prev => {
+      const next = { ...prev };
+      delete next[provider];
+      return next;
+    });
+    setApiKeyInput('');
+
+    // Fall back to the default (no-key) model if the removed key belonged to the active model
+    setModel(current => {
+      const currentModelData = LLM_MODELS.find(m => m.id === current);
+      return currentModelData?.chefSlug === provider ? LLM_MODELS[0].id : current;
+    });
+
+    setApiDialogOpen(false);
+    setPendingModelId(null);
+    toast.success('API key removed');
+  }, [pendingModelData]);
 
   // Generate unique IDs for Langfuse session tracking
   const sessionId = React.useMemo(() => generateSessionId(), []);
@@ -236,17 +335,31 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
       return;
     }
 
+    const selectedModelData = LLM_MODELS.find(m => m.id === model);
+    if (selectedModelData?.requiresApiKey && !apiKeys[selectedModelData.chefSlug]) {
+      openApiKeyDialog(model);
+      toast.error('API key required', {
+        description: `Add your ${selectedModelData.chef} API key to use ${selectedModelData.name}.`,
+      });
+      return;
+    }
+
     onChatOpen?.(true);
-    
+
     // Extract network graph context from store
     const { diseaseName, selectedNodes, networkStatistics } = useStore.getState();
     const selectedNodeContext = selectedNodes?.map(node => ({
       id: node.ID,
       label: node.Gene_Name,
     })) ?? [];
-    
+
     // Build body with optional network context
-    const body: any = { model, sessionId, userId: getUserId(), apiKey: apiKey || undefined };
+    const body: any = {
+      model,
+      sessionId,
+      userId: getUserId(),
+      apiKey: selectedModelData ? apiKeys[selectedModelData.chefSlug] || undefined : undefined,
+    };
     if (diseaseName) body.diseaseName = diseaseName;
     if (networkStatistics && Object.keys(networkStatistics).length > 0) {
       body.networkStatistics = {
@@ -412,22 +525,36 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
 
     return (
       <PromptInputProvider>
-        <Dialog open={apiDialogOpen} onOpenChange={setApiDialogOpen}>
+        <Dialog open={apiDialogOpen} onOpenChange={handleApiDialogOpenChange}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>OpenAI API Key</DialogTitle>
+              <DialogTitle>{pendingModelData?.chef ?? 'Provider'} API Key</DialogTitle>
               <DialogDescription>
-                Please provide your OpenAI API key to use this model.
+                {pendingModelData
+                  ? `An API key is required to use ${pendingModelData.name}. Your key is stored only in this browser and sent directly with your requests — it is never saved on our servers.`
+                  : 'Please provide your API key to use this model.'}
               </DialogDescription>
             </DialogHeader>
-            <Input 
-              type="password" 
-              placeholder="API Key (Optional)" 
-              value={apiKey} 
-              onChange={(e) => setApiKey(e.target.value)}
+            <Input
+              type="password"
+              placeholder="Enter API key"
+              value={apiKeyInput}
+              onChange={(e) => setApiKeyInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleSaveApiKey();
+              }}
+              autoFocus
             />
             <DialogFooter>
-              <Button onClick={() => setApiDialogOpen(false)}>Save</Button>
+              {pendingModelData && apiKeys[pendingModelData.chefSlug] && (
+                <Button variant='destructive' onClick={handleDeleteApiKey} className='mr-auto'>
+                  Remove Key
+                </Button>
+              )}
+              <Button variant='outline' onClick={() => handleApiDialogOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handleSaveApiKey}>Save &amp; Use Model</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
@@ -453,6 +580,9 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
                       <ModelSelectorName className="flex items-center gap-1.5">
                         <span>{selectedModelData.name}</span>
                         {selectedModelData.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+                        {selectedModelData.requiresApiKey && !apiKeys[selectedModelData.chefSlug] && (
+                          <KeyRoundIcon className='size-3 text-amber-500' />
+                        )}
                       </ModelSelectorName>
                     )}
                   </PromptInputButton>
@@ -461,16 +591,12 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
                   <ModelSelectorInput placeholder='Search models...' />
                   <ModelSelectorList>
                     <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
-                    {['OpenAI'].map(chef => (
+                    {['NVIDIA', 'OpenAI'].map(chef => (
                       <ModelSelectorGroup heading={chef} key={chef}>
                         {LLM_MODELS.filter(m => m.chef === chef).map(m => (
                           <ModelSelectorItem
                             key={m.id}
-                            onSelect={() => {
-                              setModel(m.id);
-                              setModelSelectorOpen(false);
-                              setApiDialogOpen(true);
-                            }}
+                            onSelect={() => selectModel(m.id)}
                             value={m.id}
                           >
                             <ModelSelectorLogo provider={m.chefSlug} />
@@ -485,10 +611,23 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
                                 <ModelSelectorLogo key={provider} provider={provider} />
                               ))}
                             </ModelSelectorLogoGroup>
+                            {m.requiresApiKey && (
+                              <button
+                                type='button'
+                                className='ml-auto rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground'
+                                title={apiKeys[m.chefSlug] ? 'Update API key' : 'API key required'}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openApiKeyDialog(m.id);
+                                }}
+                              >
+                                <KeyRoundIcon className={cn('size-3.5', !apiKeys[m.chefSlug] && 'text-amber-500')} />
+                              </button>
+                            )}
                             {model === m.id ? (
-                              <CheckIcon className='ml-auto size-4' />
+                              <CheckIcon className='ml-1 size-4' />
                             ) : (
-                              <div className='ml-auto size-4' />
+                              <div className='ml-1 size-4' />
                             )}
                           </ModelSelectorItem>
                         ))}
