@@ -20,6 +20,17 @@ export const FADED_EDGE_COLOR = 'rgb(204, 204, 204)';
 
 export const LLM_MODELS = [
   {
+    id: 'nvidia:openai/gpt-oss-120b',
+    name: 'GPT-OSS 120B',
+    chef: 'NVIDIA',
+    chefSlug: 'nvidia',
+    providers: ['nvidia'],
+    contextWindow: '128K',
+    maxTokens: '4K',
+    isPremium: false,
+    requiresApiKey: false,
+  },
+  {
     id: 'openai:gpt-4.1-mini',
     name: 'GPT-4.1 Mini',
     chef: 'OpenAI',
@@ -28,6 +39,7 @@ export const LLM_MODELS = [
     contextWindow: '128K',
     maxTokens: '16K',
     isPremium: false,
+    requiresApiKey: true,
   },
   {
     id: 'openai:gpt-5-mini',
@@ -38,6 +50,7 @@ export const LLM_MODELS = [
     contextWindow: '128K',
     maxTokens: '16K',
     isPremium: false,
+    requiresApiKey: true,
   },
   {
     id: 'openai:gpt-5',
@@ -47,7 +60,8 @@ export const LLM_MODELS = [
     providers: ['openai'],
     contextWindow: '128K',
     maxTokens: '16K',
-    isPremium: true,
+    isPremium: false,
+    requiresApiKey: true,
   },
   {
     id: 'openai:gpt-4o',
@@ -57,7 +71,8 @@ export const LLM_MODELS = [
     providers: ['openai'],
     contextWindow: '128K',
     maxTokens: '4K',
-    isPremium: true,
+    isPremium: false,
+    requiresApiKey: true,
   },
   {
     id: 'openai:gpt-3.5-turbo',
@@ -68,6 +83,7 @@ export const LLM_MODELS = [
     contextWindow: '16K',
     maxTokens: '4K',
     isPremium: false,
+    requiresApiKey: true,
   },
 ] as const;
 

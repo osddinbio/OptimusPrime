@@ -36,6 +36,9 @@ function formatOpenAIError(error: unknown, defaultMessage: string): string {
   const lowerMsg = message.toLowerCase();
 
   if (lowerMsg.includes('api key') || lowerMsg.includes('401') || lowerMsg.includes('unauthorized')) {
+    if (lowerMsg.includes('required')) {
+      return message;
+    }
     if (lowerMsg.includes('expired') || lowerMsg.includes('quota') || lowerMsg.includes('429')) {
       return 'Your OpenAI API key has expired or you have exceeded your quota. Please check your plan and billing details.';
     }
