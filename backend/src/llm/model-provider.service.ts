@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { createOpenAICompatible, type OpenAICompatibleProvider } from '@ai-sdk/openai-compatible';
 import { createProviderRegistry, type ProviderRegistryProvider } from 'ai';
 import { MODEL_DEFINITIONS, MODEL_ID_LIST, type ModelId } from './model.constants';
+import { createLlmProxyFetch, getLlmProxyDebugInfo, type ProxyFetch } from './proxy';
 
 export type ReasoningLevel = 'low' | 'high';
 
@@ -12,6 +13,7 @@ export class ModelProviderService {
   private readonly llmHttpDebug: boolean;
   private readonly nvidiaBaseUrl: string;
   private readonly openaiBaseUrl: string;
+  private readonly llmFetch: ProxyFetch;
   private readonly modelRegistry?: ProviderRegistryProvider<{ nvidia: OpenAICompatibleProvider }, ':'>;
 
   constructor(private readonly configService: ConfigService) {
@@ -22,6 +24,7 @@ export class ModelProviderService {
     this.openaiBaseUrl = this.normalizeBaseUrl(
       this.configService.get<string>('OPENAI_BASE_URL') || 'https://api.openai.com/v1',
     );
+    this.llmFetch = createLlmProxyFetch(this.configService);
 
     const apiKey = this.configService.get<string>('NVIDIA_API_KEY');
     if (!apiKey) {
@@ -111,9 +114,7 @@ export class ModelProviderService {
         baseURL,
         apiKeyPresent: Boolean(apiKey),
         apiKeyPreview: this.maskApiKey(apiKey),
-        httpProxy: this.configService.get<string>('HTTP_PROXY') || process.env.HTTP_PROXY || null,
-        httpsProxy: this.configService.get<string>('HTTPS_PROXY') || process.env.HTTPS_PROXY || null,
-        noProxy: this.configService.get<string>('NO_PROXY') || process.env.NO_PROXY || null,
+        ...getLlmProxyDebugInfo(this.configService),
         llmHttpDebug: this.llmHttpDebug,
       })}`,
     );
@@ -134,14 +135,12 @@ export class ModelProviderService {
             url,
             authorization: authorization ? this.maskAuthorization(authorization) : null,
             contentType: headers.get('content-type'),
-            httpProxy: this.configService.get<string>('HTTP_PROXY') || process.env.HTTP_PROXY || null,
-            httpsProxy: this.configService.get<string>('HTTPS_PROXY') || process.env.HTTPS_PROXY || null,
-            noProxy: this.configService.get<string>('NO_PROXY') || process.env.NO_PROXY || null,
+            ...getLlmProxyDebugInfo(this.configService),
           })}`,
         );
       }
 
-      const response = await fetch(input, init);
+        const response = await this.llmFetch(input, init);
       const contentType = response.headers.get('content-type');
       const location = response.headers.get('location');
       const shouldLogBody = this.llmHttpDebug || !response.ok || !contentType?.toLowerCase().includes('application/json');

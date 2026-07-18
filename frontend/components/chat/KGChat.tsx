@@ -62,6 +62,31 @@ type CheckpointType = {
   messageCount: number;
 };
 
+type KGChatModelOption = {
+  key: string;
+  id: string;
+  provider: string;
+  name: string;
+  label: string;
+};
+
+const FALLBACK_KG_MODELS: KGChatModelOption[] = [
+  {
+    key: 'GPT_OSS',
+    id: 'nvidia:openai/gpt-oss-120b',
+    provider: 'nvidia',
+    name: 'openai/gpt-oss-120b',
+    label: 'gpt-oss-120b',
+  },
+  {
+    key: 'DEEP_SEEK',
+    id: 'nvidia:deepseek-ai/deepseek-v4-pro',
+    provider: 'nvidia',
+    name: 'deepseek-ai/deepseek-v4-pro',
+    label: 'deepseek-v4-pro',
+  },
+];
+
 const MAX_TOOL_OUTPUT_CHARS = 60_000;
 const MAX_TOOL_OUTPUT_DEPTH = 8;
 const MAX_TOOL_OUTPUT_ITEMS = 200;
@@ -155,7 +180,8 @@ export interface KGChatRenderProps {
 }
 
 export function KGChat({ onChatOpen, children }: KGChatProps) {
-  const [model, setModel] = React.useState<string>('nvidia:openai/gpt-oss-120b');
+  const [availableModels, setAvailableModels] = React.useState<KGChatModelOption[]>(FALLBACK_KG_MODELS);
+  const [model, setModel] = React.useState<string>(FALLBACK_KG_MODELS[0].id);
   const [isFastMode, setIsFastMode] = React.useState<boolean>(false);
   const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
@@ -179,7 +205,50 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     return `${llmApiBaseURL()}/${isFastMode ? 'kg-fast' : 'kg-chat'}`;
   }, [isFastMode]);
 
-  const resolvedModelPayload = 'nvidia:openai/gpt-oss-120b';
+  React.useEffect(() => {
+    let isCancelled = false;
+
+    const loadModels = async () => {
+      try {
+        const response = await fetch(`${llmApiBaseURL()}/models`, { cache: 'no-store' });
+        if (!response.ok) {
+          throw new Error(`Failed to load models (${response.status})`);
+        }
+
+        const payload = (await response.json()) as {
+          defaultModel?: string;
+          models?: KGChatModelOption[];
+        };
+
+        if (isCancelled || !payload.models?.length) return;
+
+        setAvailableModels(payload.models);
+        setModel((currentModel) => {
+          if (payload.models?.some((entry) => entry.id === currentModel)) {
+            return currentModel;
+          }
+          return payload.defaultModel && payload.models.some((entry) => entry.id === payload.defaultModel)
+            ? payload.defaultModel
+            : payload.models[0].id;
+        });
+      } catch {
+        if (!isCancelled) {
+          setAvailableModels(FALLBACK_KG_MODELS);
+        }
+      }
+    };
+
+    void loadModels();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, []);
+
+  const selectedModel = React.useMemo(
+    () => availableModels.find((entry) => entry.id === model) ?? availableModels[0] ?? FALLBACK_KG_MODELS[0],
+    [availableModels, model],
+  );
 
   const chatTransport = React.useMemo(() => {
     return new DefaultChatTransport({
@@ -194,25 +263,23 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     return planValues[planValues.length - 1] || null;
   }, [plans]);
 
-  const parseAnnotatedText = (text: string) => {
+  const parseAnnotatedText = React.useCallback((text: string) => {
     const regex = /\[node:(.*?):(.*?)\]/g;
     const parts: Array<{ type: 'text'; value: string } | { type: 'node'; id: string; label: string }> = [];
-
     let lastIndex = 0;
-    let match;
+    let match: RegExpExecArray | null;
 
-    const sanitizeText = (val: string) => {
-      return val
-        .replace(/\*\*/g, '')                  
-        .replace(/\s*\|\s*\|\s*/g, '\n\n• ')   
-        .replace(/\s*\|\s*/g, ' — ');           
+    const trimNodeAdjacentMarkdown = (value: string, side: 'before' | 'after') => {
+      return side === 'before'
+        ? value.replace(/\*\*\s*$/, '').replace(/__\s*$/, '')
+        : value.replace(/^\s*\*\*/, '').replace(/^\s*__/, '');
     };
 
     while ((match = regex.exec(text))) {
       if (match.index > lastIndex) {
         parts.push({
           type: 'text',
-          value: sanitizeText(text.slice(lastIndex, match.index)),
+          value: trimNodeAdjacentMarkdown(text.slice(lastIndex, match.index), 'before'),
         });
       }
 
@@ -228,12 +295,12 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     if (lastIndex < text.length) {
       parts.push({
         type: 'text',
-        value: sanitizeText(text.slice(lastIndex)),
+        value: trimNodeAdjacentMarkdown(text.slice(lastIndex), 'after'),
       });
     }
 
     return parts;
-  };
+  }, []);
 
   const focusNode = React.useCallback((nodeId: string, label: string) => {
     const sigma = useKGStore.getState().sigmaInstance;
@@ -485,7 +552,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             text: trimmedText,
-            model: resolvedModelPayload, 
+            model, 
             database, 
             sessionId,
             userId,
@@ -531,7 +598,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         return null;
       }
     },
-    [resolvedModelPayload, sessionId, database] 
+    [model, sessionId, database] 
   );
 
   const handleSubmit = async (message: PromptInputMessage) => {
@@ -585,7 +652,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
       { text: message.text, files: message.files },
       {
         body: {
-          model: resolvedModelPayload, 
+          model, 
           sessionId,
           userId,
           selectedNodeContext,
@@ -653,12 +720,15 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                             return (
                               <Message from={message.role}>
                                 <MessageContent className='!bg-transparent !text-gray-900 shadow-none'>
-                                  <div className='inline-block w-full text-base leading-relaxed whitespace-pre-wrap'>
+                                  <div className='inline-block w-full text-base leading-relaxed'>
                                     {parsed.map((part, index) => {
                                       if (part.type === 'text') {
+                                        if (!part.value) return null;
+
                                         return (
                                           <MessageResponse
-                                            key={index}
+                                            key={`${message.id}-text-${index}`}
+                                            className='inline'
                                             isAnimating={status === 'submitted' && message.role === 'assistant'}
                                           >
                                             {part.value}
@@ -668,9 +738,10 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 
                                       return (
                                         <button
-                                          key={index}
+                                          key={`${message.id}-node-${index}`}
+                                          type='button'
                                           onClick={() => focusNode(part.id, part.label)}
-                                          className='mx-1 inline-flex cursor-pointer rounded-full bg-blue-100 px-2 py-0.5 text-sm font-medium text-blue-700 transition hover:bg-blue-200 align-middle'
+                                          className='mx-1 inline-flex cursor-pointer rounded-full bg-blue-100 px-2 py-0.5 align-baseline text-[0.95em] leading-[inherit] font-small text-blue-700 transition hover:bg-blue-200'
                                         >
                                           {part.label}
                                         </button>
@@ -800,21 +871,27 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
               <ModelSelector onOpenChange={setModelSelectorOpen} open={modelSelectorOpen}>
                 <ModelSelectorTrigger asChild>
                   <PromptInputButton>
-                    <ModelSelectorLogo provider="nvidia" />
-                    <ModelSelectorName>GPT-OSS</ModelSelectorName>
+                    <ModelSelectorLogo provider={selectedModel.provider} />
+                    <ModelSelectorName>{selectedModel.label}</ModelSelectorName>
                   </PromptInputButton>
                 </ModelSelectorTrigger>
                 <ModelSelectorContent>
                   <ModelSelectorList>
                     <ModelSelectorGroup heading="NVIDIA">
-                      <ModelSelectorItem 
-                        onSelect={() => setModelSelectorOpen(false)} 
-                        value="nvidia:openai/gpt-oss-120b"
-                      >
-                        <ModelSelectorLogo provider="nvidia" />
-                        <ModelSelectorName>GPT-OSS (120B)</ModelSelectorName>
-                        <CheckIcon className='ml-auto size-4' />
-                      </ModelSelectorItem>
+                      {availableModels.map((entry) => (
+                        <ModelSelectorItem
+                          key={entry.id}
+                          onSelect={() => {
+                            setModel(entry.id);
+                            setModelSelectorOpen(false);
+                          }}
+                          value={entry.id}
+                        >
+                          <ModelSelectorLogo provider={entry.provider} />
+                          <ModelSelectorName>{entry.label}</ModelSelectorName>
+                          {model === entry.id ? <CheckIcon className='ml-auto size-4' /> : <div className='ml-auto size-4' />}
+                        </ModelSelectorItem>
+                      ))}
                     </ModelSelectorGroup>
                   </ModelSelectorList>
                 </ModelSelectorContent>

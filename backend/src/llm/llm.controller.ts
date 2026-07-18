@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   Post,
   HttpException,
   HttpStatus,
@@ -24,6 +25,7 @@ import {
 
 import {
   PromptDto,
+  AVAILABLE_MODELS,
   DEFAULT_MODEL,
 } from '@/llm/model.constants';
 
@@ -67,6 +69,14 @@ export class LlmController {
 
   private toTraceRequest(promptDto: PromptDto) {
     return promptDto as TraceRequest;
+  }
+
+  @Get('models')
+  getModels() {
+    return {
+      defaultModel: DEFAULT_MODEL,
+      models: AVAILABLE_MODELS,
+    };
   }
 
   // =========================================================

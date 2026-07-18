@@ -34,6 +34,7 @@ import {
 
 import { ChatOpenAI } from '@langchain/openai';
 import { ModelProviderService } from './model-provider.service';
+import { createLlmProxyFetch, getLlmProxyDebugInfo, type ProxyFetch } from './proxy';
 
 @Injectable()
 export class LangGraphService implements OnModuleDestroy, OnModuleInit {
@@ -43,6 +44,7 @@ export class LangGraphService implements OnModuleDestroy, OnModuleInit {
   private neo4jDriver: Driver;
   private readonly llmHttpDebug: boolean;
   private readonly nvidiaBaseUrl: string;
+  private readonly llmFetch: ProxyFetch;
 
   constructor(
     private configService: ConfigService,
@@ -50,6 +52,7 @@ export class LangGraphService implements OnModuleDestroy, OnModuleInit {
   ) {
     this.llmHttpDebug = /^(1|true|yes|on)$/i.test(this.configService.get<string>('LLM_HTTP_DEBUG') ?? '');
     this.nvidiaBaseUrl = (this.configService.get<string>('NVIDIA_BASE_URL') || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, '');
+    this.llmFetch = createLlmProxyFetch(this.configService);
     const nvidiaApiKey = this.configService.get<string>('NVIDIA_API_KEY');
     const tavilyApiKey = this.configService.get<string>('TAVILY_API_KEY');
 
@@ -83,9 +86,7 @@ export class LangGraphService implements OnModuleDestroy, OnModuleInit {
         baseURL: this.nvidiaBaseUrl,
         apiKeyPresent: Boolean(nvidiaApiKey),
         apiKeyPreview: this.maskApiKey(nvidiaApiKey || ''),
-        httpProxy: this.configService.get<string>('HTTP_PROXY') || process.env.HTTP_PROXY || null,
-        httpsProxy: this.configService.get<string>('HTTPS_PROXY') || process.env.HTTPS_PROXY || null,
-        noProxy: this.configService.get<string>('NO_PROXY') || process.env.NO_PROXY || null,
+        ...getLlmProxyDebugInfo(this.configService),
         llmHttpDebug: this.llmHttpDebug,
       })}`,
     );
@@ -106,9 +107,7 @@ export class LangGraphService implements OnModuleDestroy, OnModuleInit {
         baseURL: this.nvidiaBaseUrl,
         apiKeyPresent: Boolean(this.configService.get<string>('NVIDIA_API_KEY')),
         apiKeyPreview: this.maskApiKey(this.configService.get<string>('NVIDIA_API_KEY') || ''),
-        httpProxy: this.configService.get<string>('HTTP_PROXY') || process.env.HTTP_PROXY || null,
-        httpsProxy: this.configService.get<string>('HTTPS_PROXY') || process.env.HTTPS_PROXY || null,
-        noProxy: this.configService.get<string>('NO_PROXY') || process.env.NO_PROXY || null,
+        ...getLlmProxyDebugInfo(this.configService),
         llmHttpDebug: this.llmHttpDebug,
       })}`,
     );
@@ -132,9 +131,11 @@ export class LangGraphService implements OnModuleDestroy, OnModuleInit {
 
   private readonly NODE_ANNOTATION_INSTRUCTIONS = `
 IMPORTANT NODE ANNOTATION RULES:
-Whenever you mention any graph entities discovered from tools, annotate them using: [node:NODE_ID:LABEL]
+When you mention any graph entity discovered from tools, write the entity mention itself using: [node:NODE_ID:LABEL]
 Examples: [node:gene_123:TP53], [node:disease_42:Breast Cancer]
 Rules: Copy NODE_ID verbatim from a successful graph tool's id field. Never use a rank, count, score, degree, list position, or label as an ID. Never invent, shorten, normalize, or infer IDs. If an exact tool-returned ID is unavailable, use plain text without node markup.
+Do not add a separate "Annotation:" line or repeat the same node again just to attach markup.
+Formatting rule: keep the node markup on the main mention itself, inline with the bullet or sentence text, for example "- [node:gene_123:TP53] (gene) is a direct partner." and not a bullet followed by a second annotated line.
 `;
 
   private readonly SYSTEM_PROMPT = SYSTEM_PROMPT;
@@ -165,9 +166,7 @@ Rules: Copy NODE_ID verbatim from a successful graph tool's id field. Never use 
         baseURL: this.nvidiaBaseUrl,
         apiKeyPresent: Boolean(this.configService.get<string>('NVIDIA_API_KEY')),
         apiKeyPreview: this.maskApiKey(this.configService.get<string>('NVIDIA_API_KEY') || ''),
-        httpProxy: this.configService.get<string>('HTTP_PROXY') || process.env.HTTP_PROXY || null,
-        httpsProxy: this.configService.get<string>('HTTPS_PROXY') || process.env.HTTPS_PROXY || null,
-        noProxy: this.configService.get<string>('NO_PROXY') || process.env.NO_PROXY || null,
+        ...getLlmProxyDebugInfo(this.configService),
       })}`,
     );
 
@@ -312,8 +311,8 @@ ${this.formatSelectedNodeContext(promptDto)}
       system: systemPrompt, 
       messages: convertToModelMessages(request.messages ?? []),
       tools: fastModeTools,
-      temperature: 1,
-      topP:0.9,
+      temperature: 0.2,
+      topP: 0.3,
       maxOutputTokens: 4096,
     });
   }
@@ -329,9 +328,7 @@ ${this.formatSelectedNodeContext(promptDto)}
           baseURL: this.nvidiaBaseUrl,
           apiKeyPresent: Boolean(this.configService.get<string>('NVIDIA_API_KEY')),
           apiKeyPreview: this.maskApiKey(this.configService.get<string>('NVIDIA_API_KEY') || ''),
-          httpProxy: this.configService.get<string>('HTTP_PROXY') || process.env.HTTP_PROXY || null,
-          httpsProxy: this.configService.get<string>('HTTPS_PROXY') || process.env.HTTPS_PROXY || null,
-          noProxy: this.configService.get<string>('NO_PROXY') || process.env.NO_PROXY || null,
+          ...getLlmProxyDebugInfo(this.configService),
           llmHttpDebug: this.llmHttpDebug,
         })}`,
       );
@@ -532,14 +529,12 @@ ${plan}
             url,
             authorization: authorization ? this.maskAuthorization(authorization) : null,
             contentType: headers.get('content-type'),
-            httpProxy: this.configService.get<string>('HTTP_PROXY') || process.env.HTTP_PROXY || null,
-            httpsProxy: this.configService.get<string>('HTTPS_PROXY') || process.env.HTTPS_PROXY || null,
-            noProxy: this.configService.get<string>('NO_PROXY') || process.env.NO_PROXY || null,
+            ...getLlmProxyDebugInfo(this.configService),
           })}`,
         );
       }
 
-      const response = await fetch(input, init);
+      const response = await this.llmFetch(input, init);
       const contentType = response.headers.get('content-type');
       const location = response.headers.get('location');
       const shouldLogBody = this.llmHttpDebug || !response.ok || !contentType?.toLowerCase().includes('application/json');

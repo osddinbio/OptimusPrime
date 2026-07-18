@@ -3,6 +3,7 @@ import { createZodDto } from 'nestjs-zod';
 
 export const MODEL_DEFINITIONS = {
   GPT_OSS: { provider: 'nvidia', name: 'openai/gpt-oss-120b' },
+  DEEP_SEEK: {provider: 'nvidia', name: 'deepseek-ai/deepseek-v4-pro'}
 } as const;
 
 export type ModelKey = keyof typeof MODEL_DEFINITIONS;
@@ -22,6 +23,16 @@ export const MODEL_ID_LIST = Object.values(MODEL_IDS);
 
 // Default model optimized for graph tool orchestration
 export const DEFAULT_MODEL: ModelId = MODEL_IDS.GPT_OSS;
+
+export const AVAILABLE_MODELS = Object.freeze(
+  Object.entries(MODEL_DEFINITIONS).map(([key, def]) => ({
+    key,
+    id: `${def.provider}:${def.name}` as `${typeof def.provider}:${typeof def.name}`,
+    provider: def.provider,
+    name: def.name,
+    label: def.name.split('/').pop() || def.name,
+  })),
+);
 
 // Helper to resolve a model id safely by key
 export function getModelId(key: ModelKey): ModelId {
