@@ -32,6 +32,7 @@ import { RetrievalPlanningAgentService } from './retrieval-planning-agent.servic
 import { ExploreAnswerNetworkService } from './explore-answer-network.service';
 import { FollowUpSuggestionService } from './follow-up-suggestion.service';
 import { LlmModule } from '@/llm/llm.module';
+import { TestPipelineLoggerService } from './test-pipeline-logger.service';
 
 @Module({
   imports: [
@@ -90,6 +91,7 @@ import { LlmModule } from '@/llm/llm.module';
     FollowUpSuggestionService,
     ReplanningAgentService,
     ReasoningAgentService,
+    TestPipelineLoggerService,
     GraphAgentService,
     ExploreAnswerNetworkService,
   ],

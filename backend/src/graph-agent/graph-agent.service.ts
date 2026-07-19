@@ -36,6 +36,7 @@ import { QueryDecompositionAgentService } from './query-decomposition-agent.serv
 import { ReplanningAgentService } from './replanning-agent.service';
 import { GraphValidationService } from './graph-validation.service';
 import { FollowUpSuggestionService } from './follow-up-suggestion.service';
+import { TestPipelineLoggerService } from './test-pipeline-logger.service';
 
 const MAX_REPLAN_ATTEMPTS = 2;
 
@@ -60,15 +61,17 @@ export class GraphAgentService {
     private readonly graphValidationService: GraphValidationService,
     private readonly followUpSuggestionService: FollowUpSuggestionService,
     private readonly reasoningAgentService: ReasoningAgentService,
+    private readonly testPipelineLoggerService: TestPipelineLoggerService,
   ) {}
 
   createChatStream(promptDto: GraphAgentChatRequestDto) {
     const messages = (promptDto.messages as GraphAgentUIMessage[] | undefined) ?? [];
     const query = extractLatestUserText(messages);
     const sessionId = promptDto.sessionId || `graph-agent-${Date.now()}`;
+    const requestedModel = promptDto.model as ModelId | undefined;
     this.logAgentEvent('request.received', {
       sessionId,
-      model: promptDto.model ?? null,
+      model: requestedModel ?? null,
       query,
       messageCount: messages.length,
       selectedNodeCount: promptDto.selectedNodeContext?.length ?? 0,
@@ -78,6 +81,21 @@ export class GraphAgentService {
 
     return createUIMessageStream<GraphAgentUIMessage>({
       originalMessages: messages,
+      onFinish: async ({ responseMessage, finishReason, isAborted }) => {
+        await this.testPipelineLoggerService.logGraphAgentChat({
+          source: 'graph-agent/chat',
+          sessionId,
+          userId: promptDto.userId,
+          query,
+          requestedModel,
+          responseMarkdown: this.testPipelineLoggerService.extractResponseMarkdown(responseMessage),
+          finishReason,
+          isAborted,
+          messageCount: messages.length,
+          selectedNodeCount: promptDto.selectedNodeContext?.length ?? 0,
+          selectedEdgeCount: promptDto.selectedEdgeContext?.length ?? 0,
+        });
+      },
       execute: async ({ writer }) => {
         if (!query) {
           this.writeText(writer, 'Please provide a biomedical graph question to analyze.');
@@ -85,7 +103,7 @@ export class GraphAgentService {
         }
 
         const responseId = `${sessionId}-${Date.now()}`;
-        const model = promptDto.model as ModelId | undefined;
+        const model = requestedModel;
 
         const previousState = await this.conversationStateService.getConversationGraphState(sessionId);
         const clarificationResolution = await this.resolvePendingClarification(

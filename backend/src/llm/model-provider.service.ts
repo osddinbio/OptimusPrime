@@ -81,9 +81,9 @@ export class ModelProviderService {
     return this.getRegistry();
   }
 
-  resolveModel(model?: string, reasoningLevel: ReasoningLevel = 'low'): `nvidia:${string}` {
-    if (model?.startsWith('nvidia:')) {
-      return model as `nvidia:${string}`;
+  resolveModel(model?: string, reasoningLevel: ReasoningLevel = 'low'): ModelId {
+    if (model && MODEL_ID_LIST.includes(model as ModelId)) {
+      return model as ModelId;
     }
 
     const configured = this.normalizeConfiguredModel(
@@ -110,7 +110,7 @@ export class ModelProviderService {
     }
 
     const normalized = raw.includes(':') ? raw : `nvidia:${raw}`;
-    return MODEL_ID_LIST.includes(normalized as ModelId) ? (normalized as `nvidia:${string}`) : undefined;
+    return MODEL_ID_LIST.includes(normalized as ModelId) ? (normalized as ModelId) : undefined;
   }
 
   /**

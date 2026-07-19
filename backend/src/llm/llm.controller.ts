@@ -8,7 +8,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { pipeUIMessageStreamToResponse } from 'ai';
+import { pipeUIMessageStreamToResponse, type UIMessage } from 'ai';
 
 import type { Response } from 'express';
 
@@ -30,6 +30,7 @@ import {
 } from '@/llm/model.constants';
 
 import { ThrottlerBehindProxyGuard } from './llm-throttle.guard';
+import { TestPipelineLoggerService } from '@/graph-agent/test-pipeline-logger.service';
 
 function formatOpenAIError(error: unknown, defaultMessage: string): string {
   const message = error instanceof Error ? error.message : defaultMessage;
@@ -68,6 +69,7 @@ export class LlmController {
   constructor(
     private readonly llmService: LlmService,
     private readonly kgLlmService: LangGraphLlmService,
+    private readonly testPipelineLoggerService: TestPipelineLoggerService,
   ) { }
 
   private toTraceRequest(promptDto: PromptDto) {
@@ -244,7 +246,24 @@ export class LlmController {
             plan,
           );
 
-          return result.pipeUIMessageStreamToResponse(res);
+          return result.pipeUIMessageStreamToResponse(res, {
+            originalMessages: (request.messages as UIMessage[] | undefined) ?? [],
+            onFinish: async ({ responseMessage, finishReason, isAborted }) => {
+              await this.testPipelineLoggerService.logGraphAgentChat({
+                source: 'llm/kg-chat',
+                sessionId: request.sessionId ?? `kg-chat-${Date.now()}`,
+                userId: request.userId,
+                query: this.extractLatestUserText(request.messages),
+                requestedModel: request.model,
+                responseMarkdown: this.testPipelineLoggerService.extractResponseMarkdown(responseMessage),
+                finishReason,
+                isAborted,
+                messageCount: request.messages?.length ?? 0,
+                selectedNodeCount: request.selectedNodeContext?.length ?? 0,
+                selectedEdgeCount: 0,
+              });
+            },
+          });
         } catch (error) {
           const errorMessage = formatOpenAIError(error, 'Failed to generate KG chat stream');
           throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
@@ -288,7 +307,24 @@ export class LlmController {
 
           const result = this.kgLlmService.generateKGFastResponseStream(promptDto);
 
-          return result.pipeUIMessageStreamToResponse(res);
+          return result.pipeUIMessageStreamToResponse(res, {
+            originalMessages: (request.messages as UIMessage[] | undefined) ?? [],
+            onFinish: async ({ responseMessage, finishReason, isAborted }) => {
+              await this.testPipelineLoggerService.logGraphAgentChat({
+                source: 'llm/kg-fast',
+                sessionId: request.sessionId ?? `kg-fast-${Date.now()}`,
+                userId: request.userId,
+                query: this.extractLatestUserText(request.messages),
+                requestedModel: request.model,
+                responseMarkdown: this.testPipelineLoggerService.extractResponseMarkdown(responseMessage),
+                finishReason,
+                isAborted,
+                messageCount: request.messages?.length ?? 0,
+                selectedNodeCount: request.selectedNodeContext?.length ?? 0,
+                selectedEdgeCount: 0,
+              });
+            },
+          });
         } catch (error) {
           const errorMessage = error instanceof Error ? error.message : 'Failed to generate KG fast stream';
           throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
@@ -301,5 +337,17 @@ export class LlmController {
         endOnExit: false,
       },
     )();
+  }
+
+  private extractLatestUserText(messages?: Array<unknown>) {
+    if (!messages?.length) {
+      return '';
+    }
+
+    const lastUserMessage = [...messages].reverse().find((message) => {
+      return typeof message === 'object' && message !== null && 'role' in message && message.role === 'user';
+    }) as UIMessage | undefined;
+
+    return this.testPipelineLoggerService.extractResponseMarkdown(lastUserMessage);
   }
 }

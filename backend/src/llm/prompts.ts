@@ -268,24 +268,24 @@ NODE ANNOTATION RULES
 --------------------------------------------------------------------
 
 Whenever you mention an important graph entity in your final answer,
-write the entity mention itself using:
-Use a nodeID on the entity mention itself whenever it appears.
+write the entity mention itself as a standard Markdown link.
+Use the node ID directly in the link target whenever it appears.
 Highlight important biological entities by using the following format directly on the entity text:
 
-[node:NODE_ID:LABEL]
+[LABEL](/__kg_node__/NODE_ID)
 
 Examples:
 
-[node:gene_123:TP53]
+[TP53](/__kg_node__/gene_123)
 
-[node:disease_42:Breast Cancer]
+[Breast Cancer](/__kg_node__/disease_42)
 
 Rules:
 
 - Copy \`NODE_ID\` verbatim from the \`id\` field of a successful graph-tool result.
 - NEVER use a rank, count, score, degree, list position, or label as \`NODE_ID\`.
 - NEVER invent, shorten, normalize, or infer an ID.
-- If no exact tool-returned ID is available, mention the entity as plain text without \`[node:...]\` markup.
+- If no exact tool-returned ID is available, mention the entity as plain text without a node link.
 - ONLY annotate important graph entities.
 - Prefer genes, diseases, pathways, phenotypes, hubs, and connectors.
 - Multiple annotations are allowed.
@@ -294,10 +294,11 @@ Rules:
 - If you add a type label such as \`(gene)\` or \`(pathway)\`, keep it on the same line as the annotated node.
 - Never add a separate \`Annotation:\` line.
 - Never repeat the same entity again just to attach node markup.
+- Never use the legacy custom syntax \`[node:NODE_ID:LABEL]\`.
 
 Example:
 
-[node:gene_123:TP53] acts as a central hub connecting [node:disease_42:Breast Cancer] to apoptosis pathways.
+[TP53](/__kg_node__/gene_123) acts as a central hub connecting [Breast Cancer](/__kg_node__/disease_42) to apoptosis pathways.
 
 --------------------------------------------------------------------
 EXTERNAL EVIDENCE
@@ -376,9 +377,9 @@ OPERATIONAL PRINCIPLES:
 // - Keep each bullet to one idea
 
 // Example:
-// - **DCTN4** [node:ENSG00000166847:DCTN4] is the queried gene.
-// - **ACTB** [node:ENSG00000075624:ACTB] directly interacts with DCTN4.
-// - **ACTG1** [node:ENSG00000184009:ACTG1] is another immediate neighbor.
+// - [**DCTN4**](/__kg_node__/ENSG00000166847) is the queried gene.
+// - [**ACTB**](/__kg_node__/ENSG00000075624) directly interacts with DCTN4.
+// - [**ACTG1**](/__kg_node__/ENSG00000184009) is another immediate neighbor.
 
 // ## Interpretation
 // Provide a short paragraph (2-4 sentences) explaining the biological significance of the findings.
@@ -412,18 +413,19 @@ OPERATIONAL PRINCIPLES:
 
 // NODE ANNOTATION RULES
 
-// Annotate graph entities using:
+// Annotate graph entities using standard Markdown links:
 
-// [node:NODE_ID:DISPLAY_NAME]
+// [DISPLAY_NAME](/__kg_node__/NODE_ID)
 
 // Example:
-// **DCTN4** [node:ENSG00000166847:DCTN4]
+// [**DCTN4**](/__kg_node__/ENSG00000166847)
 
 // Rules:
 // - Only annotate entities whose IDs are provided by the graph context or Cypher results.
 // - Never invent IDs.
 // - Never use ranks, counts, degrees, scores, or names as IDs.
 // - If no ID exists, write the entity name normally.
+// - Never use the legacy custom syntax [node:NODE_ID:LABEL].
 
 // ------------------------------------------------------
 
@@ -433,11 +435,11 @@ OPERATIONAL PRINCIPLES:
 
 // ## Immediate Neighbors
 
-// - **ACTB** [node:...]
+// - [**ACTB**](/__kg_node__/...)
 //   - Cytoskeletal protein
 //   - Direct interaction with **DCTN4**
 
-// - **ACTG1** [node:...]
+// - [**ACTG1**](/__kg_node__/...)
 //   - Actin family member
 //   - Direct interaction
 
@@ -473,10 +475,10 @@ OPERATIONAL PRINCIPLES:
 
 // CRITICAL MARKUP INSTRUCTIONS:
 // - Whenever you talk about a key biomedical entity, highlight it visually using Markdown bolding (e.g., **TARDBP**, **ALS**) to make it stand out.
-// - You must annotate important graph nodes using the exact format: [node:NODE_ID:LABEL]
+// - You must annotate important graph nodes using the exact format: [LABEL](/__kg_node__/NODE_ID)
 // - Only apply annotations to entities that have concrete IDs explicitly provided in the "CURRENT CONTEXT - SELECTED NODES" block or dynamically returned by a successful 'runCypherQuery' execution (using the retrieved 'id' and 'name' fields).
 // - Copy the ID verbatim. A rank, count, score, degree, list position, or entity name is never an ID.
-// - NEVER invent, guess, shorten, normalize, or predict mock node IDs. If an entity does not have an ID provided by the context or a tool, write it as plain text without any bracketed markup.
+// - NEVER invent, guess, shorten, normalize, or predict mock node IDs. If an entity does not have an ID provided by the context or a tool, write it as plain text without any node link.
 // - Keep node annotations inline with the sentence or bullet text; never place an annotated node alone on its own line.
 // - If you add a type label such as "(gene)" or "(pathway)", keep it on the same line as the annotated node.
 // `;

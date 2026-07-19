@@ -5,7 +5,7 @@ import { DefaultChatTransport } from 'ai';
 import { BookmarkIcon, CheckIcon, RefreshCcwIcon, CrownIcon, KeyRoundIcon } from 'lucide-react';
 import React from 'react';
 import { toast } from 'sonner';
-import { LLM_MODELS } from '@/lib/data';
+import { useLlmModelSelector } from '@/lib/hooks/use-llm-model-selector';
 import { generateSessionId, getUserId } from '@/lib/langfuse-tracking';
 import { useStore } from '@/lib/hooks';
 import { cn, llmApiBaseURL } from '@/lib/utils';
@@ -72,23 +72,6 @@ type CheckpointType = {
   messageCount: number;
 };
 
-const API_KEY_STORAGE_PREFIX = 'tbep:llm-api-key:';
-
-function readStoredApiKey(provider: string): string {
-  if (typeof window === 'undefined') return '';
-  return window.localStorage.getItem(`${API_KEY_STORAGE_PREFIX}${provider}`) ?? '';
-}
-
-function writeStoredApiKey(provider: string, apiKey: string) {
-  if (typeof window === 'undefined') return;
-  window.localStorage.setItem(`${API_KEY_STORAGE_PREFIX}${provider}`, apiKey);
-}
-
-function removeStoredApiKey(provider: string) {
-  if (typeof window === 'undefined') return;
-  window.localStorage.removeItem(`${API_KEY_STORAGE_PREFIX}${provider}`);
-}
-
 export interface ChatBaseProps {
   onChatOpen?: (isOpen: boolean) => void;
   children?: (props: ChatBaseRenderProps) => React.ReactNode;
@@ -107,7 +90,7 @@ export interface ChatBaseRenderProps {
   handleSubmit: (message: PromptInputMessage) => Promise<void>;
   handleDeleteMessages: () => void;
   handleSubmitAction: () => void;
-  setModel: (model: (typeof LLM_MODELS)[number]['id']) => void;
+  setModel: (model: string) => void;
   regenerate: () => void;
   createCheckpoint: (messageIndex: number) => void;
   restoreToCheckpoint: (messageIndex: number) => void;
@@ -118,94 +101,26 @@ export interface ChatBaseRenderProps {
 }
 
 export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
-  const [model, setModel] = React.useState<(typeof LLM_MODELS)[number]['id']>(LLM_MODELS[0].id);
-  const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
-  const [apiDialogOpen, setApiDialogOpen] = React.useState(false);
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
-  // API keys are stored per-provider (e.g. "openai") so switching models doesn't lose a previously entered key
-  const [apiKeys, setApiKeys] = React.useState<Record<string, string>>({});
-  const [pendingModelId, setPendingModelId] = React.useState<(typeof LLM_MODELS)[number]['id'] | null>(null);
-  const [apiKeyInput, setApiKeyInput] = React.useState('');
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
-
-  // Load any previously saved API keys from this browser on mount
-  React.useEffect(() => {
-    const loaded: Record<string, string> = {};
-    for (const m of LLM_MODELS) {
-      const stored = readStoredApiKey(m.chefSlug);
-      if (stored) loaded[m.chefSlug] = stored;
-    }
-    setApiKeys(loaded);
-  }, []);
-
-  const pendingModelData = LLM_MODELS.find(m => m.id === pendingModelId);
-
-  const openApiKeyDialog = React.useCallback((modelId: (typeof LLM_MODELS)[number]['id']) => {
-    const target = LLM_MODELS.find(m => m.id === modelId);
-    if (!target) return;
-    setPendingModelId(modelId);
-    setApiKeyInput(apiKeys[target.chefSlug] ?? '');
-    setModelSelectorOpen(false);
-    setApiDialogOpen(true);
-  }, [apiKeys]);
-
-  const selectModel = React.useCallback((modelId: (typeof LLM_MODELS)[number]['id']) => {
-    const target = LLM_MODELS.find(m => m.id === modelId);
-    if (!target) return;
-    if (target.requiresApiKey && !apiKeys[target.chefSlug]) {
-      openApiKeyDialog(modelId);
-      return;
-    }
-    setModel(modelId);
-    setModelSelectorOpen(false);
-  }, [apiKeys, openApiKeyDialog]);
-
-  const handleSaveApiKey = () => {
-    const trimmed = apiKeyInput.trim();
-    if (!trimmed) {
-      toast.error('API key required', {
-        description: `Enter a valid ${pendingModelData?.chef ?? ''} API key to use this model.`,
-      });
-      return;
-    }
-    const provider = pendingModelData?.chefSlug;
-    if (!provider) return;
-
-    writeStoredApiKey(provider, trimmed);
-    setApiKeys(prev => ({ ...prev, [provider]: trimmed }));
-    if (pendingModelId) setModel(pendingModelId);
-    setApiDialogOpen(false);
-    setPendingModelId(null);
-    toast.success('API key saved', { description: 'Your key is stored only in this browser.' });
-  };
-
-  const handleApiDialogOpenChange = (open: boolean) => {
-    setApiDialogOpen(open);
-    if (!open) setPendingModelId(null);
-  };
-
-  const handleDeleteApiKey = React.useCallback(() => {
-    const provider = pendingModelData?.chefSlug;
-    if (!provider) return;
-
-    removeStoredApiKey(provider);
-    setApiKeys(prev => {
-      const next = { ...prev };
-      delete next[provider];
-      return next;
-    });
-    setApiKeyInput('');
-
-    // Fall back to the default (no-key) model if the removed key belonged to the active model
-    setModel(current => {
-      const currentModelData = LLM_MODELS.find(m => m.id === current);
-      return currentModelData?.chefSlug === provider ? LLM_MODELS[0].id : current;
-    });
-
-    setApiDialogOpen(false);
-    setPendingModelId(null);
-    toast.success('API key removed');
-  }, [pendingModelData]);
+  const {
+    apiDialogOpen,
+    apiKeyInput,
+    apiKeys,
+    availableModels,
+    handleApiDialogOpenChange,
+    handleDeleteApiKey,
+    handleSaveApiKey,
+    model,
+    modelSelectorOpen,
+    openApiKeyDialog,
+    pendingModelData,
+    selectedModelData,
+    selectModel,
+    setApiKeyInput,
+    setModel,
+    setModelSelectorOpen,
+  } = useLlmModelSelector();
 
   // Generate unique IDs for Langfuse session tracking
   const sessionId = React.useMemo(() => generateSessionId(), []);
@@ -335,7 +250,6 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
       return;
     }
 
-    const selectedModelData = LLM_MODELS.find(m => m.id === model);
     if (selectedModelData?.requiresApiKey && !apiKeys[selectedModelData.chefSlug]) {
       openApiKeyDialog(model);
       toast.error('API key required', {
@@ -521,7 +435,9 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
   );
 
   const renderPromptInput = () => {
-    const selectedModelData = LLM_MODELS.find(m => m.id === model);
+    const modelGroups = ['NVIDIA', 'OpenAI', ...new Set(availableModels.map((entry) => entry.chef))].filter(
+      (chef, index, all) => all.indexOf(chef) === index && availableModels.some((entry) => entry.chef === chef),
+    );
 
     return (
       <PromptInputProvider>
@@ -591,9 +507,9 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
                   <ModelSelectorInput placeholder='Search models...' />
                   <ModelSelectorList>
                     <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
-                    {['NVIDIA', 'OpenAI'].map(chef => (
+                    {modelGroups.map(chef => (
                       <ModelSelectorGroup heading={chef} key={chef}>
-                        {LLM_MODELS.filter(m => m.chef === chef).map(m => (
+                        {availableModels.filter(m => m.chef === chef).map(m => (
                           <ModelSelectorItem
                             key={m.id}
                             onSelect={() => selectModel(m.id)}

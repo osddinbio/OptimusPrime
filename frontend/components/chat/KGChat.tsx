@@ -2,9 +2,13 @@
 
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls, type JSONValue } from 'ai';
-import { BookmarkIcon, CheckIcon, RefreshCcwIcon, ZapIcon } from 'lucide-react';
+import { BookmarkIcon, CheckIcon, CrownIcon, KeyRoundIcon, RefreshCcwIcon, ZapIcon } from 'lucide-react';
 import React from 'react';
+import type { Components } from 'react-markdown';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { toast } from 'sonner';
+import { useLlmModelSelector } from '@/lib/hooks/use-llm-model-selector';
 import { useStore } from '@/lib/hooks';
 import { useKGStore } from '@/lib/hooks/use-kg-store';
 import type { KGUIMessage } from '@/lib/kg-chat-types';
@@ -22,12 +26,13 @@ import {
   MessageAvatar,
   MessageContent,
   MessageCopyAction,
-  MessageResponse,
 } from '../ai-elements/message';
 import {
   ModelSelector,
   ModelSelectorContent,
+  ModelSelectorEmpty,
   ModelSelectorGroup,
+  ModelSelectorInput,
   ModelSelectorItem,
   ModelSelectorList,
   ModelSelectorLogo,
@@ -53,6 +58,16 @@ import {
   PromptInputButton,
 } from '../ai-elements/prompt-input';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '../ai-elements/reasoning';
+import { Button } from '../ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
+import { Input } from '../ui/input';
 import { ExecutionPlan, ToolDrawer } from './ResearchAssistant';
 
 type CheckpointType = {
@@ -62,30 +77,7 @@ type CheckpointType = {
   messageCount: number;
 };
 
-type KGChatModelOption = {
-  key: string;
-  id: string;
-  provider: string;
-  name: string;
-  label: string;
-};
-
-const FALLBACK_KG_MODELS: KGChatModelOption[] = [
-  {
-    key: 'GPT_OSS',
-    id: 'nvidia:openai/gpt-oss-120b',
-    provider: 'nvidia',
-    name: 'openai/gpt-oss-120b',
-    label: 'gpt-oss-120b',
-  },
-  {
-    key: 'DEEP_SEEK',
-    id: 'nvidia:deepseek-ai/deepseek-v4-pro',
-    provider: 'nvidia',
-    name: 'deepseek-ai/deepseek-v4-pro',
-    label: 'deepseek-v4-pro',
-  },
-];
+const KG_NODE_HREF_PREFIX = '/__kg_node__/';
 
 const MAX_TOOL_OUTPUT_CHARS = 60_000;
 const MAX_TOOL_OUTPUT_DEPTH = 8;
@@ -179,11 +171,24 @@ export interface KGChatRenderProps {
   renderPromptInput: () => React.ReactNode;
 }
 
+function extractTextFromReactNode(node: React.ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') {
+    return String(node);
+  }
+
+  if (Array.isArray(node)) {
+    return node.map(extractTextFromReactNode).join('');
+  }
+
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractTextFromReactNode(node.props.children);
+  }
+
+  return '';
+}
+
 export function KGChat({ onChatOpen, children }: KGChatProps) {
-  const [availableModels, setAvailableModels] = React.useState<KGChatModelOption[]>(FALLBACK_KG_MODELS);
-  const [model, setModel] = React.useState<string>(FALLBACK_KG_MODELS[0].id);
   const [isFastMode, setIsFastMode] = React.useState<boolean>(false);
-  const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
   
   // Changed mapping keys from numeric indices to stable string IDs (User Message IDs)
@@ -192,6 +197,24 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   const [planError, setPlanError] = React.useState<string | null>(null);
   const planRequestId = React.useRef(0);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
+  const {
+    apiDialogOpen,
+    apiKeyInput,
+    apiKeys,
+    availableModels,
+    handleApiDialogOpenChange,
+    handleDeleteApiKey,
+    handleSaveApiKey,
+    model,
+    modelSelectorOpen,
+    openApiKeyDialog,
+    pendingModelData,
+    selectedModelData,
+    selectModel,
+    setApiKeyInput,
+    setModel,
+    setModelSelectorOpen,
+  } = useLlmModelSelector();
 
   const sessionId = React.useMemo(() => generateSessionId(), []);
 
@@ -204,51 +227,6 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   const currentApiUrl = React.useMemo(() => {
     return `${llmApiBaseURL()}/${isFastMode ? 'kg-fast' : 'kg-chat'}`;
   }, [isFastMode]);
-
-  React.useEffect(() => {
-    let isCancelled = false;
-
-    const loadModels = async () => {
-      try {
-        const response = await fetch(`${llmApiBaseURL()}/models`, { cache: 'no-store' });
-        if (!response.ok) {
-          throw new Error(`Failed to load models (${response.status})`);
-        }
-
-        const payload = (await response.json()) as {
-          defaultModel?: string;
-          models?: KGChatModelOption[];
-        };
-
-        if (isCancelled || !payload.models?.length) return;
-
-        setAvailableModels(payload.models);
-        setModel((currentModel) => {
-          if (payload.models?.some((entry) => entry.id === currentModel)) {
-            return currentModel;
-          }
-          return payload.defaultModel && payload.models.some((entry) => entry.id === payload.defaultModel)
-            ? payload.defaultModel
-            : payload.models[0].id;
-        });
-      } catch {
-        if (!isCancelled) {
-          setAvailableModels(FALLBACK_KG_MODELS);
-        }
-      }
-    };
-
-    void loadModels();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, []);
-
-  const selectedModel = React.useMemo(
-    () => availableModels.find((entry) => entry.id === model) ?? availableModels[0] ?? FALLBACK_KG_MODELS[0],
-    [availableModels, model],
-  );
 
   const chatTransport = React.useMemo(() => {
     return new DefaultChatTransport({
@@ -263,68 +241,60 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     return planValues[planValues.length - 1] || null;
   }, [plans]);
 
-  const parseAnnotatedText = React.useCallback((text: string) => {
-    const regex = /\[node:(.*?):(.*?)\]/g;
-    const parts: Array<{ type: 'text'; value: string } | { type: 'node'; id: string; label: string }> = [];
-    let lastIndex = 0;
-    let match: RegExpExecArray | null;
-
-    const trimNodeAdjacentMarkdown = (value: string, side: 'before' | 'after') => {
-      return side === 'before'
-        ? value.replace(/\*\*\s*$/, '').replace(/__\s*$/, '')
-        : value.replace(/^\s*\*\*/, '').replace(/^\s*__/, '');
-    };
-
-    while ((match = regex.exec(text))) {
-      if (match.index > lastIndex) {
-        parts.push({
-          type: 'text',
-          value: trimNodeAdjacentMarkdown(text.slice(lastIndex, match.index), 'before'),
-        });
+  const normalizeLegacyNodeLinks = React.useCallback((text: string) => {
+    return text.replace(/\[node:([^\]]+)\]/g, (_match, payload: string) => {
+      const separatorIndex = payload.indexOf(':');
+      if (separatorIndex <= 0) {
+        return `[node:${payload}]`;
       }
 
-      parts.push({
-        type: 'node',
-        id: match[1],
-        label: match[2],
-      });
+      const id = payload.slice(0, separatorIndex).trim();
+      const label = payload.slice(separatorIndex + 1).trim() || id;
+      const safeLabel = label.replace(/]/g, '\\]');
 
-      lastIndex = regex.lastIndex;
-    }
-
-    if (lastIndex < text.length) {
-      parts.push({
-        type: 'text',
-        value: trimNodeAdjacentMarkdown(text.slice(lastIndex), 'after'),
-      });
-    }
-
-    return parts;
+      return `[${safeLabel}](${KG_NODE_HREF_PREFIX}${encodeURIComponent(id)})`;
+    });
   }, []);
 
-  const focusNode = React.useCallback((nodeId: string, label: string) => {
+  const resolveGraphNodeId = React.useCallback((nodeId: string, label?: string) => {
     const sigma = useKGStore.getState().sigmaInstance;
-    if (!sigma) return;
+    if (!sigma) return null;
 
     const graph = sigma.getGraph();
-    let resolvedNodeId = nodeId;
+    if (graph.hasNode(nodeId)) {
+      return nodeId;
+    }
 
-    if (!graph.hasNode(resolvedNodeId)) {
-      const normalizedLabel = label.trim().toLowerCase();
-      const labelMatch = graph.nodes().find((candidateId) => {
+    if (!label) {
+      return null;
+    }
+
+    const normalizedLabel = label.trim().toLowerCase();
+    return (
+      graph.nodes().find((candidateId) => {
         const candidateLabel = graph.getNodeAttribute(candidateId, 'label');
         return (
           candidateId.trim().toLowerCase() === normalizedLabel ||
           (typeof candidateLabel === 'string' && candidateLabel.trim().toLowerCase() === normalizedLabel)
         );
-      });
+      }) || null
+    );
+  }, []);
 
-      if (!labelMatch) {
-        console.warn(`Annotated node could not be resolved: id="${nodeId}", label="${label}"`);
-        return;
-      }
+  const focusNode = React.useCallback((nodeId: string, label: string) => {
+    const sigma = useKGStore.getState().sigmaInstance;
+    if (!sigma) {
+      toast.error('Graph is not loaded.');
+      return;
+    }
 
-      resolvedNodeId = labelMatch;
+    const graph = sigma.getGraph();
+    const resolvedNodeId = resolveGraphNodeId(nodeId, label);
+
+    if (!resolvedNodeId) {
+      console.warn(`Annotated node could not be resolved: id="${nodeId}", label="${label}"`);
+      toast.error(`Node "${label || nodeId}" is not present in the current graph view.`);
+      return;
     }
 
     graph.updateNodeAttributes(resolvedNodeId, (attrs) => {
@@ -345,7 +315,37 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     }
 
     sigma.refresh();
-  }, []);
+  }, [resolveGraphNodeId]);
+
+  const markdownComponents = React.useMemo<Components>(
+    () => ({
+      a: ({ href, children, ...props }) => {
+        if (href?.startsWith(KG_NODE_HREF_PREFIX)) {
+          const relativeHref = href.slice(KG_NODE_HREF_PREFIX.length);
+          const encodedNodeId = relativeHref.split(/[?#]/, 1)[0] || '';
+          const nodeId = decodeURIComponent(encodedNodeId);
+          const label = extractTextFromReactNode(children).trim() || nodeId;
+
+          return (
+            <button
+              type='button'
+              onClick={() => focusNode(nodeId, label)}
+              className='inline cursor-pointer rounded-full px-2 py-0.5 font-medium text-blue-700 transition hover:bg-blue-200'
+            >
+              {children}
+            </button>
+          );
+        }
+
+        return (
+          <a {...props} href={href} rel='noreferrer' target='_blank'>
+            {children}
+          </a>
+        );
+      },
+    }),
+    [focusNode],
+  );
 
   const { messages: rawMessages, setMessages, sendMessage, status, regenerate, stop, clearError, addToolOutput } =
     useChat({
@@ -550,11 +550,12 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         const response = await fetch(`${llmApiBaseURL()}/kg-plan`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: trimmedText,
-            model, 
-            database, 
-            sessionId,
+	          body: JSON.stringify({
+	            text: trimmedText,
+	            model, 
+	            apiKey: selectedModelData ? apiKeys[selectedModelData.chefSlug] || undefined : undefined,
+	            database, 
+	            sessionId,
             userId,
             selectedNodeContext,
             // Include the message being submitted: `currentMessages` only contains
@@ -598,16 +599,24 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         return null;
       }
     },
-    [model, sessionId, database] 
+    [apiKeys, database, model, selectedModelData, sessionId]
   );
 
-  const handleSubmit = async (message: PromptInputMessage) => {
-    const hasText = Boolean(message.text);
-    const hasAttachments = Boolean(message.files?.length);
+	  const handleSubmit = async (message: PromptInputMessage) => {
+	    const hasText = Boolean(message.text);
+	    const hasAttachments = Boolean(message.files?.length);
 
-    if (!(hasText || hasAttachments)) return;
+	    if (!(hasText || hasAttachments)) return;
 
-    onChatOpen?.(true);
+	    if (selectedModelData?.requiresApiKey && !apiKeys[selectedModelData.chefSlug]) {
+	      openApiKeyDialog(model);
+	      toast.error('API key required', {
+	        description: `Add your ${selectedModelData.chef} API key to use ${selectedModelData.name}.`,
+	      });
+	      return;
+	    }
+
+	    onChatOpen?.(true);
 
     const currentSigmaInstance = useKGStore.getState().sigmaInstance;
     if (currentSigmaInstance) {
@@ -651,13 +660,14 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     sendMessage(
       { text: message.text, files: message.files },
       {
-        body: {
-          model, 
-          sessionId,
-          userId,
-          selectedNodeContext,
-          database, 
-          ...(planText ? { plan: planText } : {}),
+	        body: {
+	          model, 
+	          sessionId,
+	          userId,
+	          apiKey: selectedModelData ? apiKeys[selectedModelData.chefSlug] || undefined : undefined,
+	          selectedNodeContext,
+	          database, 
+	          ...(planText ? { plan: planText } : {}),
         },
       }
     );
@@ -715,38 +725,15 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                         <React.Fragment>
                           {(() => {
                             const responseText = textParts.map((p) => p.text).join('\n');
-                            const parsed = parseAnnotatedText(responseText);
+                            const renderedMarkdown = normalizeLegacyNodeLinks(responseText);
 
                             return (
                               <Message from={message.role}>
                                 <MessageContent className='!bg-transparent !text-gray-900 shadow-none'>
                                   <div className='inline-block w-full text-base leading-relaxed'>
-                                    {parsed.map((part, index) => {
-                                      if (part.type === 'text') {
-                                        if (!part.value) return null;
-
-                                        return (
-                                          <MessageResponse
-                                            key={`${message.id}-text-${index}`}
-                                            className='inline'
-                                            isAnimating={status === 'submitted' && message.role === 'assistant'}
-                                          >
-                                            {part.value}
-                                          </MessageResponse>
-                                        );
-                                      }
-
-                                      return (
-                                        <button
-                                          key={`${message.id}-node-${index}`}
-                                          type='button'
-                                          onClick={() => focusNode(part.id, part.label)}
-                                          className='mx-1 inline-flex cursor-pointer rounded-full bg-blue-100 px-2 py-0.5 align-baseline text-[0.95em] leading-[inherit] font-small text-blue-700 transition hover:bg-blue-200'
-                                        >
-                                          {part.label}
-                                        </button>
-                                      );
-                                    })}
+                                    <ReactMarkdown components={markdownComponents} remarkPlugins={[remarkGfm]}>
+                                      {renderedMarkdown}
+                                    </ReactMarkdown>
                                   </div>
                                 </MessageContent>
 
@@ -828,10 +815,49 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     </Conversation>
   );
 
-  const renderPromptInput = () => {
-    return (
-      <PromptInputProvider>
-        <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
+	  const renderPromptInput = () => {
+	    const modelGroups = ['NVIDIA', 'OpenAI', ...new Set(availableModels.map((entry) => entry.chef))].filter(
+	      (chef, index, all) => all.indexOf(chef) === index && availableModels.some((entry) => entry.chef === chef),
+	    );
+
+	    return (
+	      <PromptInputProvider>
+	        <Dialog open={apiDialogOpen} onOpenChange={handleApiDialogOpenChange}>
+	          <DialogContent>
+	            <DialogHeader>
+	              <DialogTitle>{pendingModelData?.chef ?? 'Provider'} API Key</DialogTitle>
+	              <DialogDescription>
+	                {pendingModelData
+	                  ? `An API key is required to use ${pendingModelData.name}. Your key is stored only in this browser and sent directly with your requests.`
+	                  : 'Please provide your API key to use this model.'}
+	              </DialogDescription>
+	            </DialogHeader>
+	            <Input
+	              type='password'
+	              placeholder='Enter API key'
+	              value={apiKeyInput}
+	              onChange={(event) => setApiKeyInput(event.target.value)}
+	              onKeyDown={(event) => {
+	                if (event.key === 'Enter') {
+	                  handleSaveApiKey();
+	                }
+	              }}
+	              autoFocus
+	            />
+	            <DialogFooter>
+	              {pendingModelData && apiKeys[pendingModelData.chefSlug] && (
+	                <Button variant='destructive' onClick={handleDeleteApiKey} className='mr-auto'>
+	                  Remove Key
+	                </Button>
+	              )}
+	              <Button variant='outline' onClick={() => handleApiDialogOpenChange(false)}>
+	                Cancel
+	              </Button>
+	              <Button onClick={handleSaveApiKey}>Save &amp; Use Model</Button>
+	            </DialogFooter>
+	          </DialogContent>
+	        </Dialog>
+	        <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
           <PromptInputAttachments>
             {(attachment) => <PromptInputAttachment data={attachment} />}
           </PromptInputAttachments>
@@ -868,34 +894,61 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                 <span>Fast Mode</span>
               </button>
 
-              <ModelSelector onOpenChange={setModelSelectorOpen} open={modelSelectorOpen}>
-                <ModelSelectorTrigger asChild>
-                  <PromptInputButton>
-                    <ModelSelectorLogo provider={selectedModel.provider} />
-                    <ModelSelectorName>{selectedModel.label}</ModelSelectorName>
-                  </PromptInputButton>
-                </ModelSelectorTrigger>
-                <ModelSelectorContent>
-                  <ModelSelectorList>
-                    <ModelSelectorGroup heading="NVIDIA">
-                      {availableModels.map((entry) => (
-                        <ModelSelectorItem
-                          key={entry.id}
-                          onSelect={() => {
-                            setModel(entry.id);
-                            setModelSelectorOpen(false);
-                          }}
-                          value={entry.id}
-                        >
-                          <ModelSelectorLogo provider={entry.provider} />
-                          <ModelSelectorName>{entry.label}</ModelSelectorName>
-                          {model === entry.id ? <CheckIcon className='ml-auto size-4' /> : <div className='ml-auto size-4' />}
-                        </ModelSelectorItem>
-                      ))}
-                    </ModelSelectorGroup>
-                  </ModelSelectorList>
-                </ModelSelectorContent>
-              </ModelSelector>
+	              <ModelSelector onOpenChange={setModelSelectorOpen} open={modelSelectorOpen}>
+	                <ModelSelectorTrigger asChild>
+	                  <PromptInputButton>
+	                    {selectedModelData?.chefSlug && <ModelSelectorLogo provider={selectedModelData.chefSlug} />}
+	                    {selectedModelData && (
+	                      <ModelSelectorName className='flex items-center gap-1.5'>
+	                        <span>{selectedModelData.name}</span>
+	                        {selectedModelData.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+	                        {selectedModelData.requiresApiKey && !apiKeys[selectedModelData.chefSlug] && (
+	                          <KeyRoundIcon className='size-3 text-amber-500' />
+	                        )}
+	                      </ModelSelectorName>
+	                    )}
+	                  </PromptInputButton>
+	                </ModelSelectorTrigger>
+	                <ModelSelectorContent>
+	                  <ModelSelectorInput placeholder='Search models...' />
+	                  <ModelSelectorList>
+	                    <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
+	                    {modelGroups.map((chef) => (
+	                      <ModelSelectorGroup heading={chef} key={chef}>
+	                        {availableModels.filter((entry) => entry.chef === chef).map((entry) => (
+	                        <ModelSelectorItem
+	                          key={entry.id}
+	                          onSelect={() => selectModel(entry.id)}
+	                          value={entry.id}
+	                        >
+	                          <ModelSelectorLogo provider={entry.chefSlug} />
+	                          <ModelSelectorName>
+	                            <div className='flex items-center gap-1.5'>
+	                              <span>{entry.name}</span>
+	                              {entry.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+	                            </div>
+	                          </ModelSelectorName>
+	                          {entry.requiresApiKey && (
+	                            <button
+	                              type='button'
+	                              className='ml-auto rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground'
+	                              title={apiKeys[entry.chefSlug] ? 'Update API key' : 'API key required'}
+	                              onClick={(event) => {
+	                                event.stopPropagation();
+	                                openApiKeyDialog(entry.id);
+	                              }}
+	                            >
+	                              <KeyRoundIcon className={cn('size-3.5', !apiKeys[entry.chefSlug] && 'text-amber-500')} />
+	                            </button>
+	                          )}
+	                          {model === entry.id ? <CheckIcon className='ml-1 size-4' /> : <div className='ml-1 size-4' />}
+	                        </ModelSelectorItem>
+	                        ))}
+	                      </ModelSelectorGroup>
+	                    ))}
+	                  </ModelSelectorList>
+	                </ModelSelectorContent>
+	              </ModelSelector>
             </PromptInputTools>
             <PromptInputSubmit status={status} onClick={handleSubmitAction} />
           </PromptInputFooter>

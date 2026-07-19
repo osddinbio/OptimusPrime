@@ -41,7 +41,7 @@ export class GraphAgentLlmService {
         })}`,
       );
       const { object } = await generateObject({
-        model: modelRegistry.languageModel(resolvedModel),
+        model: (modelRegistry as any).languageModel(resolvedModel),
         schema: params.schema,
         system: params.system,
         prompt: params.prompt,

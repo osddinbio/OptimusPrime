@@ -2,7 +2,7 @@
 
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
-import { BookmarkIcon, BugIcon, CheckIcon, ChevronDownIcon, LightbulbIcon, Loader2Icon, RefreshCcwIcon } from 'lucide-react';
+import { BookmarkIcon, BugIcon, CheckIcon, ChevronDownIcon, CrownIcon, KeyRoundIcon, LightbulbIcon, Loader2Icon, RefreshCcwIcon } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import React from 'react';
 import { toast } from 'sonner';
@@ -22,6 +22,7 @@ import type {
   GraphSelectionEdgeContext,
   GraphSelectionNodeContext,
 } from '@/lib/graph-agent-types';
+import { useLlmModelSelector } from '@/lib/hooks/use-llm-model-selector';
 import { useKGStore } from '@/lib/hooks/use-kg-store';
 import { generateSessionId, getUserId } from '@/lib/langfuse-tracking';
 import {
@@ -78,15 +79,16 @@ import {
 } from '../ai-elements/prompt-input';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '../ai-elements/reasoning';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
-
-const OPTIMUS_KG_MODELS = [
-  {
-    id: 'nvidia:openai/gpt-oss-120b',
-    name: 'GPT-OSS (120B)',
-  },
-] as const;
-
-type OptimusKgModelId = (typeof OPTIMUS_KG_MODELS)[number]['id'];
+import { Button } from '../ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog';
+import { Input } from '../ui/input';
 
 type CheckpointType = {
   id: string;
@@ -193,7 +195,7 @@ export interface KGChatRenderProps {
   handleSubmit: (message: PromptInputMessage) => Promise<void>;
   handleDeleteMessages: () => void;
   handleSubmitAction: () => void;
-  setModel: (model: OptimusKgModelId) => void;
+  setModel: (model: string) => void;
   regenerate: () => void;
   createCheckpoint: (messageIndex: number) => void;
   restoreToCheckpoint: (messageIndex: number) => void;
@@ -996,8 +998,6 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   const router = useRouter();
   const pathname = usePathname();
   const isKnowledgeGraphRoute = pathname === '/knowledge-graph' || pathname === '/knowledge-graph-optimus';
-  const [model, setModel] = React.useState<OptimusKgModelId>(OPTIMUS_KG_MODELS[0].id);
-  const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
   const [draftText, setDraftText] = React.useState('');
   const [handoffState, setHandoffState] = React.useState<null | { message: string }>(null);
@@ -1013,6 +1013,24 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   const totalNodes = useKGStore((state) => state.networkStatistics.totalNodes);
   const totalEdges = useKGStore((state) => state.networkStatistics.totalEdges);
   const [lastDebugPayload, setLastDebugPayload] = React.useState<GraphAgentDebugPayload | null>(null);
+  const {
+    apiDialogOpen,
+    apiKeyInput,
+    apiKeys,
+    availableModels,
+    handleApiDialogOpenChange,
+    handleDeleteApiKey,
+    handleSaveApiKey,
+    model,
+    modelSelectorOpen,
+    openApiKeyDialog,
+    pendingModelData,
+    selectedModelData,
+    selectModel,
+    setApiKeyInput,
+    setModel,
+    setModelSelectorOpen,
+  } = useLlmModelSelector();
 
   const [sessionId, setSessionId] = React.useState(() => generateSessionId());
   const liveContext = React.useMemo(
@@ -1054,12 +1072,12 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     pendingHandoffSnapshot.current = snapshot;
     processedActionIds.current.clear();
     setSessionId(snapshot.sessionId);
-    if (OPTIMUS_KG_MODELS.some((candidate) => candidate.id === snapshot.model)) {
-      setModel(snapshot.model as OptimusKgModelId);
+    if (availableModels.some((candidate) => candidate.id === snapshot.model)) {
+      setModel(snapshot.model);
     }
     setMessages(snapshot.messages);
     onChatOpen?.(true);
-  }, [isKnowledgeGraphRoute, onChatOpen, setMessages]);
+  }, [availableModels, isKnowledgeGraphRoute, onChatOpen, setMessages, setModel]);
 
   React.useEffect(() => {
     if (!isKnowledgeGraphRoute) {
@@ -1257,6 +1275,14 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
       return;
     }
 
+    if (selectedModelData?.requiresApiKey && !apiKeys[selectedModelData.chefSlug]) {
+      openApiKeyDialog(model);
+      toast.error('API key required', {
+        description: `Add your ${selectedModelData.chef} API key to use ${selectedModelData.name}.`,
+      });
+      return;
+    }
+
     onChatOpen?.(true);
     const { selectedNodeContext, selectedEdgeContext, networkContext } = liveContext;
     setLastDebugPayload({
@@ -1276,6 +1302,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           model,
           sessionId,
           userId: getUserId(),
+          apiKey: selectedModelData ? apiKeys[selectedModelData.chefSlug] || undefined : undefined,
           selectedNodeContext,
           selectedEdgeContext,
           networkContext,
@@ -1464,10 +1491,47 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   );
 
   const renderPromptInput = () => {
-    const selectedModelData = OPTIMUS_KG_MODELS.find((entry) => entry.id === model);
+    const modelGroups = ['NVIDIA', 'OpenAI', ...new Set(availableModels.map((entry) => entry.chef))].filter(
+      (chef, index, all) => all.indexOf(chef) === index && availableModels.some((entry) => entry.chef === chef),
+    );
 
     return (
       <PromptInputProvider>
+        <Dialog open={apiDialogOpen} onOpenChange={handleApiDialogOpenChange}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{pendingModelData?.chef ?? 'Provider'} API Key</DialogTitle>
+              <DialogDescription>
+                {pendingModelData
+                  ? `An API key is required to use ${pendingModelData.name}. Your key is stored only in this browser and sent directly with your requests.`
+                  : 'Please provide your API key to use this model.'}
+              </DialogDescription>
+            </DialogHeader>
+            <Input
+              type='password'
+              placeholder='Enter API key'
+              value={apiKeyInput}
+              onChange={(event) => setApiKeyInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  handleSaveApiKey();
+                }
+              }}
+              autoFocus
+            />
+            <DialogFooter>
+              {pendingModelData && apiKeys[pendingModelData.chefSlug] && (
+                <Button variant='destructive' onClick={handleDeleteApiKey} className='mr-auto'>
+                  Remove Key
+                </Button>
+              )}
+              <Button variant='outline' onClick={() => handleApiDialogOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handleSaveApiKey}>Save &amp; Use Model</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         <PromptInputValueSync value={draftText} />
         <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
           <PromptInputAttachments>{(attachment) => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
@@ -1490,34 +1554,55 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
               <ModelSelector onOpenChange={setModelSelectorOpen} open={modelSelectorOpen}>
                 <ModelSelectorTrigger asChild>
                   <PromptInputButton>
-                    <ModelSelectorLogo provider='nvidia' />
-                  {selectedModelData && (
-                    <ModelSelectorName className='flex items-center gap-1.5'>
-                      <span>{selectedModelData.name}</span>
-                    </ModelSelectorName>
-                  )}
-                </PromptInputButton>
+                    {selectedModelData?.chefSlug && <ModelSelectorLogo provider={selectedModelData.chefSlug} />}
+                    {selectedModelData && (
+                      <ModelSelectorName className='flex items-center gap-1.5'>
+                        <span>{selectedModelData.name}</span>
+                        {selectedModelData.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+                        {selectedModelData.requiresApiKey && !apiKeys[selectedModelData.chefSlug] && (
+                          <KeyRoundIcon className='size-3 text-amber-500' />
+                        )}
+                      </ModelSelectorName>
+                    )}
+                  </PromptInputButton>
                 </ModelSelectorTrigger>
                 <ModelSelectorContent>
                   <ModelSelectorInput placeholder='Search models...' />
                   <ModelSelectorList>
                     <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
-                    <ModelSelectorGroup heading='NVIDIA'>
-                      {OPTIMUS_KG_MODELS.map((entry) => (
-                        <ModelSelectorItem
-                          key={entry.id}
-                          onSelect={() => {
-                            setModel(entry.id);
-                            setModelSelectorOpen(false);
-                          }}
-                          value={entry.id}
-                        >
-                          <ModelSelectorLogo provider='nvidia' />
-                          <ModelSelectorName>{entry.name}</ModelSelectorName>
-                          {model === entry.id ? <CheckIcon className='ml-auto size-4' /> : <div className='ml-auto size-4' />}
-                        </ModelSelectorItem>
-                      ))}
-                    </ModelSelectorGroup>
+                    {modelGroups.map((chef) => (
+                      <ModelSelectorGroup heading={chef} key={chef}>
+                        {availableModels.filter((entry) => entry.chef === chef).map((entry) => (
+                          <ModelSelectorItem
+                            key={entry.id}
+                            onSelect={() => selectModel(entry.id)}
+                            value={entry.id}
+                          >
+                            <ModelSelectorLogo provider={entry.chefSlug} />
+                            <ModelSelectorName>
+                              <div className='flex items-center gap-1.5'>
+                                <span>{entry.name}</span>
+                                {entry.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+                              </div>
+                            </ModelSelectorName>
+                            {entry.requiresApiKey && (
+                              <button
+                                type='button'
+                                className='ml-auto rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground'
+                                title={apiKeys[entry.chefSlug] ? 'Update API key' : 'API key required'}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  openApiKeyDialog(entry.id);
+                                }}
+                              >
+                                <KeyRoundIcon className={cn('size-3.5', !apiKeys[entry.chefSlug] && 'text-amber-500')} />
+                              </button>
+                            )}
+                            {model === entry.id ? <CheckIcon className='ml-1 size-4' /> : <div className='ml-1 size-4' />}
+                          </ModelSelectorItem>
+                        ))}
+                      </ModelSelectorGroup>
+                    ))}
                   </ModelSelectorList>
                 </ModelSelectorContent>
               </ModelSelector>

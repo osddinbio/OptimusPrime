@@ -162,7 +162,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
   generateKGChatStream(promptDto: PromptDto) {
     const modelId = this.modelProviderService.resolveModel(promptDto.model, 'low');
     const isReasoning = this.modelProviderService.isReasoningModel(modelId);
-    const modelRegistry = this.modelProviderService.getRegistry();
+    const modelRegistry = this.modelProviderService.getRegistryForModel(modelId, promptDto.apiKey);
     if (!modelRegistry) {
       throw new Error('Model registry is unavailable');
     }
@@ -186,7 +186,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     const messages = convertToModelMessages((promptDto.messages as UIMessage[]) ?? []);
 
     const options: any = {
-      model: modelRegistry.languageModel(modelId),
+      model: (modelRegistry as any).languageModel(modelId),
       system: systemPrompt, // Extracted to top-level property option
       messages,
       tools,
@@ -514,7 +514,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
   generateExploreResponseStream(promptDto: PromptDto) {
     const model = this.resolveExploreModel(promptDto.model as ModelId | undefined);
     const isReasoning = this.modelProviderService.isReasoningModel(model);
-    const modelRegistry = this.modelProviderService.getRegistry();
+    const modelRegistry = this.modelProviderService.getRegistryForModel(model, promptDto.apiKey);
     if (!modelRegistry) {
       throw new Error('Model registry is unavailable');
     }
@@ -524,7 +524,8 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     return createUIMessageStream<ExploreChatUIMessage>({
       originalMessages: messages as ExploreChatUIMessage[],
       execute: async ({ writer }) => {
-        const structuredAnswer = query.length > 0 ? await this.generateExploreBiomedicalAnswer(query, messages, model) : undefined;
+        const structuredAnswer =
+          query.length > 0 ? await this.generateExploreBiomedicalAnswer(query, messages, model, promptDto.apiKey) : undefined;
         if (structuredAnswer && this.hasSufficientBiomedicalExtraction(structuredAnswer.answer, structuredAnswer)) {
           this.writeText(writer, structuredAnswer.answer);
           writer.write({
@@ -536,7 +537,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
         }
 
         const fallbackOptions: any = {
-          model: modelRegistry.languageModel(model),
+          model: (modelRegistry as any).languageModel(model),
           system: GENERAL_BIOMEDICAL_CHAT_SYSTEM_PROMPT, // System instruction extraction
           messages: convertToModelMessages(messages),
           experimental_telemetry: {
@@ -561,13 +562,18 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
   private async generateExploreBiomedicalAnswer(
     query: string,
     messages: UIMessage[],
-    model: `nvidia:${string}`, 
+    model: ModelId,
+    apiKey?: string,
   ) {
     try {
       const draftAnswer = this.extractLatestAssistantText(messages);
       const isReasoning = this.modelProviderService.isReasoningModel(model);
+      const modelRegistry = this.modelProviderService.getRegistryForModel(model, apiKey);
+      if (!modelRegistry) {
+        return undefined;
+      }
       const generateObjectOptions: any = {
-        model: this.modelProviderService.getRegistry()!.languageModel(model),
+        model: (modelRegistry as any).languageModel(model),
         schema: BiomedicalAnswerSchema,
         system: EXPLORE_BIOMEDICAL_ANSWER_SYSTEM_PROMPT,
         prompt: buildExploreBiomedicalAnswerPrompt(query, draftAnswer),
@@ -587,7 +593,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
         return object;
       }
 
-      const recovered = await this.recoverBiomedicalExtraction(query, object.answer, model);
+      const recovered = await this.recoverBiomedicalExtraction(query, object.answer, model, apiKey);
       if (recovered) {
         const patched = {
           ...object,
@@ -608,12 +614,17 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
   private async recoverBiomedicalExtraction(
     query: string,
     answer: string,
-    model: `nvidia:${string}`, 
+    model: ModelId,
+    apiKey?: string,
   ): Promise<BiomedicalExtraction | undefined> {
     try {
       const isReasoning = this.modelProviderService.isReasoningModel(model);
+      const modelRegistry = this.modelProviderService.getRegistryForModel(model, apiKey);
+      if (!modelRegistry) {
+        return undefined;
+      }
       const generateObjectOptions: any = {
-        model: this.modelProviderService.getRegistry()!.languageModel(model),
+        model: (modelRegistry as any).languageModel(model),
         schema: BiomedicalExtractionSchema,
         system: EXPLORE_BIOMEDICAL_RECOVERY_EXTRACTION_SYSTEM_PROMPT,
         prompt: buildExploreBiomedicalRecoveryExtractionPrompt(query, answer),
@@ -635,7 +646,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     }
   }
 
-  private resolveExploreModel(model?: ModelId): `nvidia:${string}` { 
+  private resolveExploreModel(model?: ModelId): ModelId { 
     return this.modelProviderService.resolveModel(model, 'high');
   }
 

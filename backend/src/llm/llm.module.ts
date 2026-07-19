@@ -4,6 +4,7 @@ import { LlmService } from './llm.service';
 import { LangGraphService  as LangGraphLlmService } from './a';
 import { ToolUniverseMcpService } from './tooluniverse-mcp.service';
 import { ModelProviderService } from './model-provider.service';
+import { TestPipelineLoggerService } from '@/graph-agent/test-pipeline-logger.service';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -39,7 +40,7 @@ import Redis from 'ioredis';
     }),
   ],
   controllers: [LlmController],
-  providers: [LlmService, LangGraphLlmService, ToolUniverseMcpService, ModelProviderService],
+  providers: [LlmService, LangGraphLlmService, ToolUniverseMcpService, ModelProviderService, TestPipelineLoggerService],
   exports: [ModelProviderService],
 })
 export class LlmModule {}

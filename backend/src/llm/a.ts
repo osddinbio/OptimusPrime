@@ -5,9 +5,8 @@ import neo4j, { Driver } from 'neo4j-driver';
 
 import {
   convertToModelMessages,
-  createProviderRegistry,
+  generateText,
   ModelMessage,
-  ProviderRegistryProvider,
   stepCountIs,
   streamText,
   tool,
@@ -18,42 +17,19 @@ import { z } from 'zod';
 
 import { PromptDto, DEFAULT_MODEL } from './model.constants';
 
-import {
-  createOpenAICompatible,
-  OpenAICompatibleProvider,
-} from '@ai-sdk/openai-compatible';
-
 import { tavily } from '@tavily/core';
-
-import {
-  AIMessage,
-  BaseMessage,
-  HumanMessage,
-  SystemMessage,
-} from '@langchain/core/messages';
-
-import { ChatOpenAI } from '@langchain/openai';
 import { ModelProviderService } from './model-provider.service';
-import { createLlmProxyFetch, getLlmProxyDebugInfo, type ProxyFetch } from './proxy';
 
 @Injectable()
 export class LangGraphService implements OnModuleDestroy, OnModuleInit {
   private readonly logger = new Logger(LangGraphService.name);
-  private modelRegistry: ProviderRegistryProvider< Record<string, OpenAICompatibleProvider>,':' >;
   private tavilyClient: ReturnType<typeof tavily> | null = null;
   private neo4jDriver: Driver;
-  private readonly llmHttpDebug: boolean;
-  private readonly nvidiaBaseUrl: string;
-  private readonly llmFetch: ProxyFetch;
 
   constructor(
     private configService: ConfigService,
     private readonly modelProviderService: ModelProviderService,
   ) {
-    this.llmHttpDebug = /^(1|true|yes|on)$/i.test(this.configService.get<string>('LLM_HTTP_DEBUG') ?? '');
-    this.nvidiaBaseUrl = (this.configService.get<string>('NVIDIA_BASE_URL') || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, '');
-    this.llmFetch = createLlmProxyFetch(this.configService);
-    const nvidiaApiKey = this.configService.get<string>('NVIDIA_API_KEY');
     const tavilyApiKey = this.configService.get<string>('TAVILY_API_KEY');
 
     if (tavilyApiKey) {
@@ -70,28 +46,6 @@ export class LangGraphService implements OnModuleDestroy, OnModuleInit {
       neo4jUri,
       neo4j.auth.basic(neo4jUser, neo4jPassword)
     );
-
-    const providers: Record<string, OpenAICompatibleProvider> = {
-      nvidia: createOpenAICompatible({
-        name: 'nvidia',
-        apiKey: nvidiaApiKey,
-        baseURL: this.nvidiaBaseUrl,
-        fetch: this.createLoggedFetch('nvidia'),
-      }),
-    };
-
-    this.logger.log(
-      `KG provider configured ${JSON.stringify({
-        provider: 'nvidia',
-        baseURL: this.nvidiaBaseUrl,
-        apiKeyPresent: Boolean(nvidiaApiKey),
-        apiKeyPreview: this.maskApiKey(nvidiaApiKey || ''),
-        ...getLlmProxyDebugInfo(this.configService),
-        llmHttpDebug: this.llmHttpDebug,
-      })}`,
-    );
-
-    this.modelRegistry = createProviderRegistry(providers);
   }
 
   async onModuleDestroy() {
@@ -101,16 +55,7 @@ export class LangGraphService implements OnModuleDestroy, OnModuleInit {
   }
 
   onModuleInit() {
-    this.logger.log(
-      `LangGraphService initialized ${JSON.stringify({
-        provider: 'nvidia',
-        baseURL: this.nvidiaBaseUrl,
-        apiKeyPresent: Boolean(this.configService.get<string>('NVIDIA_API_KEY')),
-        apiKeyPreview: this.maskApiKey(this.configService.get<string>('NVIDIA_API_KEY') || ''),
-        ...getLlmProxyDebugInfo(this.configService),
-        llmHttpDebug: this.llmHttpDebug,
-      })}`,
-    );
+    this.logger.log('LangGraphService initialized');
   }
 
   private formatNeo4jData(obj: any): any {
@@ -130,13 +75,15 @@ export class LangGraphService implements OnModuleDestroy, OnModuleInit {
   }
 
   private readonly NODE_ANNOTATION_INSTRUCTIONS = `
-IMPORTANT NODE ANNOTATION RULES:
-When you mention any graph entity discovered from tools, write the entity mention itself using: [node:NODE_ID:LABEL]
-Examples: [node:gene_123:TP53], [node:disease_42:Breast Cancer]
-Rules: Copy NODE_ID verbatim from a successful graph tool's id field. Never use a rank, count, score, degree, list position, or label as an ID. Never invent, shorten, normalize, or infer IDs. If an exact tool-returned ID is unavailable, use plain text without node markup.
-Do not add a separate "Annotation:" line or repeat the same node again just to attach markup.
-Formatting rule: keep the node markup on the main mention itself, inline with the bullet or sentence text, for example "- [node:gene_123:TP53] (gene) is a direct partner." and not a bullet followed by a second annotated line.
-`;
+IMPORTANT NODE LINK RULES:
+When you mention any graph entity discovered from tools, write the visible entity label as a standard Markdown link using:
+[LABEL](/__kg_node__/NODE_ID)
+Examples: [TP53](/__kg_node__/gene_123), [Breast Cancer](/__kg_node__/disease_42)
+Rules: Copy NODE_ID verbatim from a successful graph tool's id field. Never use a rank, count, score, degree, list position, or label as an ID. Never invent, shorten, normalize, or infer IDs. If an exact tool-returned ID is unavailable, use plain text without a node link.
+Do not add a separate "Annotation:" line or repeat the same node again just to attach a link.
+Formatting rule: keep the node link on the main mention itself, inline with the bullet or sentence text, for example "- [TP53](/__kg_node__/gene_123) is a direct partner." and not a bullet followed by a second linked line.
+Never use the legacy custom syntax [node:NODE_ID:LABEL].
+	`;
 
   private readonly SYSTEM_PROMPT = SYSTEM_PROMPT;
   private readonly KG_SYSTEM_PROMPT = KG_SYSTEM_PROMPT;
@@ -151,37 +98,8 @@ Formatting rule: keep the node markup on the main mention itself, inline with th
   /**
    * Resolves and forces the model string primitive to a strict template literal type required by the registry
    */
-  private resolveKgModel(model?: string): `nvidia:${string}` {
-    const target = model || DEFAULT_MODEL;
-    return (target.includes(':') ? target : `nvidia:${target}`) as `nvidia:${string}`;
-  }
-
-  private createLangChainModel(modelId: `nvidia:${string}`) {
-    const modelName = this.toProviderModelName(modelId);
-
-    this.logger.log(
-      `KG LangChain model config ${JSON.stringify({
-        modelId,
-        modelName,
-        baseURL: this.nvidiaBaseUrl,
-        apiKeyPresent: Boolean(this.configService.get<string>('NVIDIA_API_KEY')),
-        apiKeyPreview: this.maskApiKey(this.configService.get<string>('NVIDIA_API_KEY') || ''),
-        ...getLlmProxyDebugInfo(this.configService),
-      })}`,
-    );
-
-    const config: any = {
-      model: modelName,
-      apiKey: this.configService.get<string>('NVIDIA_API_KEY'),
-      configuration: {
-        baseURL: this.nvidiaBaseUrl,
-        fetch: this.createLoggedFetch('nvidia-langchain'),
-      },
-      temperature: 0.3,
-      maxTokens: 4096,
-    };
-
-    return new ChatOpenAI(config);
+  private resolveKgModel(model?: string) {
+    return this.modelProviderService.resolveModel(model, 'low');
   }
 
   private normalizeMessageContent(content: unknown): string {
@@ -219,19 +137,6 @@ Formatting rule: keep the node markup on the main mention itself, inline with th
     return messages;
   }
 
-  private toLangGraphMessages(promptDto: PromptDto): BaseMessage[] {
-    const request = promptDto as PromptDto & { messages?: UIMessage[] };
-    const messages: BaseMessage[] = [];
-
-    for (const message of this.toModelMessages(request.messages ?? [])) {
-      const content = this.normalizeMessageContent(message.content);
-      if (message.role === 'system') messages.push(new SystemMessage(content));
-      else if (message.role === 'assistant') messages.push(new AIMessage(content));
-      else if (message.role === 'user') messages.push(new HumanMessage(content));
-    }
-    return messages;
-  }
-
   private formatSelectedNodeContext(promptDto: PromptDto): string {
     const request = promptDto as PromptDto & {
       selectedNodeContext?: Array<{ id: string; label: string }>;
@@ -262,6 +167,10 @@ Formatting rule: keep the node markup on the main mention itself, inline with th
   public generateResponseStream(promptDto: PromptDto) {
     const request = promptDto as PromptDto & { model?: string; messages?: UIMessage[] };
     const modelId = this.resolveKgModel(request.model);
+    const modelRegistry = this.modelProviderService.getRegistryForModel(modelId, request.apiKey);
+    if (!modelRegistry) {
+      throw new Error('Model registry is unavailable');
+    }
 
     let systemPrompt = this.SYSTEM_PROMPT;
     if (request.diseaseName || request.networkStatistics) {
@@ -281,7 +190,7 @@ Formatting rule: keep the node markup on the main mention itself, inline with th
     }
 
     return streamText({
-      model: this.modelRegistry.languageModel(modelId),
+      model: (modelRegistry as any).languageModel(modelId),
       system: systemPrompt, 
       messages: convertToModelMessages(request.messages ?? []),
       temperature: 0,
@@ -293,6 +202,10 @@ Formatting rule: keep the node markup on the main mention itself, inline with th
   public generateKGFastResponseStream(promptDto: PromptDto) {
     const request = promptDto as PromptDto & { model?: string; messages?: UIMessage[] };
     const modelId = this.resolveKgModel(request.model);
+    const modelRegistry = this.modelProviderService.getRegistryForModel(modelId, request.apiKey);
+    if (!modelRegistry) {
+      throw new Error('Model registry is unavailable');
+    }
 
     const allKgTools = this.generateKGTools(promptDto);
     const fastModeTools: Record<string, any> = {};
@@ -307,7 +220,7 @@ ${this.formatSelectedNodeContext(promptDto)}
 `;
 
     return streamText({
-      model: this.modelRegistry.languageModel(modelId),
+      model: (modelRegistry as any).languageModel(modelId),
       system: systemPrompt, 
       messages: convertToModelMessages(request.messages ?? []),
       tools: fastModeTools,
@@ -319,37 +232,36 @@ ${this.formatSelectedNodeContext(promptDto)}
 
   public async generateKGPlan(promptDto: PromptDto): Promise<string> {
     try {
-      const request = promptDto as PromptDto & { model?: string };
+      const request = promptDto as PromptDto & { model?: string; messages?: UIMessage[] };
       const modelId = this.resolveKgModel(request.model);
+      const modelRegistry = this.modelProviderService.getRegistryForModel(modelId, request.apiKey);
+      if (!modelRegistry) {
+        throw new Error('Model registry is unavailable');
+      }
+      const incomingMessages = this.toModelMessages(request.messages ?? []);
+      const userText = (promptDto as any).text as string | undefined;
+      const messages =
+        incomingMessages.length > 0
+          ? incomingMessages
+          : userText
+            ? [{ role: 'user', content: userText } satisfies ModelMessage]
+            : [];
+
       this.logger.log(
         `KG plan request config ${JSON.stringify({
           modelId,
           modelName: this.toProviderModelName(modelId),
-          baseURL: this.nvidiaBaseUrl,
-          apiKeyPresent: Boolean(this.configService.get<string>('NVIDIA_API_KEY')),
-          apiKeyPreview: this.maskApiKey(this.configService.get<string>('NVIDIA_API_KEY') || ''),
-          ...getLlmProxyDebugInfo(this.configService),
-          llmHttpDebug: this.llmHttpDebug,
-        })}`,
-      );
-      const model = this.createLangChainModel(modelId);
-
-      const incomingMessages = this.toLangGraphMessages(promptDto);
-      const userText = (promptDto as any).text as string | undefined;
-      const messages = userText ? [new HumanMessage(userText), ...incomingMessages] : incomingMessages;
-
-      this.logger.log(
-        `KG plan invoking LangChain model ${JSON.stringify({
-          modelId,
-          modelName: this.toProviderModelName(modelId),
         })}`,
       );
 
-      const response = await model.invoke([
-        new SystemMessage(`${this.KG_PLANNING_PROMPT}\n${this.formatSelectedNodeContext(promptDto)}`),
-        ...messages,
-      ]);
-      return this.normalizeResponse(response.content);
+      const response = await generateText({
+        model: (modelRegistry as any).languageModel(modelId),
+        system: `${this.KG_PLANNING_PROMPT}\n${this.formatSelectedNodeContext(promptDto)}`,
+        messages,
+        temperature: 0.3,
+        maxOutputTokens: 4096,
+      });
+      return this.normalizeResponse(response.text);
     } catch (error) {
       try {
         console.error('[KG PLAN] Model invocation failed', {
@@ -374,6 +286,10 @@ ${this.formatSelectedNodeContext(promptDto)}
   public async generateKGChatStreamWithPlan(promptDto: PromptDto, plan: string) {
     const request = promptDto as PromptDto & { model?: string; messages?: UIMessage[] };
     const modelId = this.resolveKgModel(request.model); 
+    const modelRegistry = this.modelProviderService.getRegistryForModel(modelId, request.apiKey);
+    if (!modelRegistry) {
+      throw new Error('Model registry is unavailable');
+    }
 
     // Destructure runCypherQuery out to explicitly deny the model access to raw Cypher executions
     const { runCypherQuery, ...tools } = this.generateKGTools(promptDto);
@@ -388,7 +304,7 @@ ${plan}
 `;
 
     return streamText({
-      model: this.modelRegistry.languageModel(modelId),
+      model: (modelRegistry as any).languageModel(modelId),
       system: systemPrompt, 
       messages: convertToModelMessages(request.messages ?? []),
       tools, 
@@ -512,74 +428,5 @@ ${plan}
 
 
     return kgTools;
-  }
-
-  private createLoggedFetch(provider: 'nvidia' | 'nvidia-langchain'): typeof fetch {
-    return async (input, init) => {
-      const method = init?.method || 'GET';
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      const headers = new Headers(init?.headers ?? (typeof input === 'object' && 'headers' in input ? input.headers : undefined));
-      const authorization = headers.get('authorization');
-
-      if (this.llmHttpDebug) {
-        this.logger.log(
-          `${provider} request ${JSON.stringify({
-            provider,
-            method,
-            url,
-            authorization: authorization ? this.maskAuthorization(authorization) : null,
-            contentType: headers.get('content-type'),
-            ...getLlmProxyDebugInfo(this.configService),
-          })}`,
-        );
-      }
-
-      const response = await this.llmFetch(input, init);
-      const contentType = response.headers.get('content-type');
-      const location = response.headers.get('location');
-      const shouldLogBody = this.llmHttpDebug || !response.ok || !contentType?.toLowerCase().includes('application/json');
-
-      if (shouldLogBody) {
-        let preview: string | null = null;
-        try {
-          preview = (await response.clone().text()).slice(0, 500);
-        } catch (error) {
-          preview = `<<failed to read response preview: ${error instanceof Error ? error.message : String(error)}>>`;
-        }
-
-        this.logger.warn(
-          `${provider} response ${JSON.stringify({
-            provider,
-            method,
-            url,
-            status: response.status,
-            statusText: response.statusText,
-            contentType,
-            location,
-            headers: Object.fromEntries(response.headers.entries()),
-            bodyPreview: preview,
-          })}`,
-        );
-      }
-
-      return response;
-    };
-  }
-
-  private maskAuthorization(value: string) {
-    const [scheme, token] = value.split(/\s+/, 2);
-    return `${scheme || 'Bearer'} ${this.maskApiKey(token || '')}`;
-  }
-
-  private maskApiKey(value: string) {
-    if (!value) {
-      return '';
-    }
-
-    if (value.length <= 8) {
-      return `${value.slice(0, 2)}***`;
-    }
-
-    return `${value.slice(0, 4)}***${value.slice(-4)}`;
   }
 }

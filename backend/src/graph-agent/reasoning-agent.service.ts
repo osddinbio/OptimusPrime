@@ -47,7 +47,7 @@ export class ReasoningAgentService {
     );
 
     return streamText({
-      model: modelRegistry.languageModel(resolvedModel),
+      model: (modelRegistry as any).languageModel(resolvedModel),
       system: GRAPH_AGENT_REASONING_SYSTEM_PROMPT,
       messages: [
         {
