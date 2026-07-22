@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { createOpenAICompatible, type OpenAICompatibleProvider } from '@ai-sdk/openai-compatible';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createProviderRegistry, type ProviderRegistryProvider } from 'ai';
-import { MODEL_DEFINITIONS, MODEL_ID_LIST, type ModelId } from './model.constants';
+import { MODEL_DEFINITIONS, MODEL_ID_LIST, type ModelId, AVAILABLE_MODELS } from './model.constants';
 import { createLlmProxyFetch, getLlmProxyDebugInfo, type ProxyFetch } from './proxy';
 
 export type ReasoningLevel = 'low' | 'high';
@@ -71,12 +71,24 @@ export class ModelProviderService {
    */
   getRegistryForModel(model: string, customApiKey?: string) {
     if (model.startsWith('openai:')) {
-      if (!customApiKey) {
+      let apiKey = customApiKey;
+
+      if (!apiKey) {
+        const modelDef = AVAILABLE_MODELS.find(m => m.id === model);
+        if (modelDef && !modelDef.requiresApiKey) {
+          apiKey = this.configService.get<string>('OPENAI_API_KEY');
+          if (!apiKey) {
+            throw new Error('The backend OpenAI API key is not configured for this model.');
+          }
+        }
+      }
+
+      if (!apiKey) {
         throw new Error(
           'An OpenAI API key is required to use this model. Please add your API key in the model selector.',
         );
       }
-      return this.getRegistry(customApiKey);
+      return this.getRegistry(apiKey);
     }
     return this.getRegistry();
   }
