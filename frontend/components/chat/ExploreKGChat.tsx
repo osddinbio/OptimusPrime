@@ -942,14 +942,16 @@ export function ExploreKGChat() {
       <div className='mt-4 flex flex-col rounded-lg border p-4 shadow-md'>
         {isChatOpen && (
           <div className='space-y-2 p-2'>
-            <div className='fade-in animate-in duration-200'>
-              <div className='flex justify-between border-b pb-2'>
+            <div className='fade-in flex flex-col animate-in duration-200'>
+              <div className='flex shrink-0 justify-between border-b pb-2'>
                 Explore Assistant
                 <button type='button' onClick={handleDeleteMessages} className='text-gray-500 hover:text-gray-700'>
                   <Trash2Icon className='size-5' />
                 </button>
               </div>
-              {renderMessages()}
+              <div className='h-[50vh] min-h-[300px] pt-2'>
+                {renderMessages()}
+              </div>
             </div>
           </div>
         )}

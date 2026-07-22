@@ -653,21 +653,39 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     // Explicit unique ID setup decouples timing races from array indexes
     const userMessageId = `user-msg-${Date.now()}`;
 
+    // Optimistically add user message to UI to avoid delay perception
+    const optimisticMessage = {
+      id: userMessageId,
+      role: 'user',
+      content: message.text,
+      parts: [
+        { type: 'text', text: message.text },
+        ...(message.files?.map(f => ({ type: 'file', url: f.url })) || [])
+      ]
+    };
+    
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    setMessages((prev) => [...prev, optimisticMessage as any]);
+
     const planText = isFastMode 
       ? null 
       : await fetchPlan(message.text, selectedNodeContext, userId, messages, userMessageId);
 
+    // Remove the optimistic message so sendMessage can append it without duplication
+    // React will batch this update with the one inside sendMessage, preventing any flicker.
+    setMessages((prev) => prev.filter((m) => m.id !== userMessageId));
+
     sendMessage(
       { text: message.text, files: message.files },
       {
-	        body: {
-	          model, 
-	          sessionId,
-	          userId,
-	          apiKey: selectedModelData ? apiKeys[selectedModelData.chefSlug] || undefined : undefined,
-	          selectedNodeContext,
-	          database, 
-	          ...(planText ? { plan: planText } : {}),
+        body: {
+          model, 
+          sessionId,
+          userId,
+          apiKey: selectedModelData ? apiKeys[selectedModelData.chefSlug] || undefined : undefined,
+          selectedNodeContext,
+          database, 
+          ...(planText ? { plan: planText } : {}),
         },
       }
     );

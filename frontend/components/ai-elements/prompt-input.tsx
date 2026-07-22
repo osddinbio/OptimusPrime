@@ -369,7 +369,7 @@ export type PromptInputProps = Omit<HTMLAttributes<HTMLFormElement>, 'onSubmit' 
   // Minimal constraints
   maxFiles?: number;
   maxFileSize?: number; // bytes
-  onError?: (err: { code: 'max_files' | 'max_file_size' | 'accept'; message: string }) => void;
+  // Clear a provider-controlled field before an asynchronous submission completes.`r`n  clearTextOnSubmit?: boolean;`r`n  onError?: (err: { code: 'max_files' | 'max_file_size' | 'accept'; message: string }) => void;
   onSubmit: (message: PromptInputMessage, event: FormEvent<HTMLFormElement>) => void | Promise<void>;
 };
 
@@ -381,6 +381,7 @@ export const PromptInput = ({
   syncHiddenInput,
   maxFiles,
   maxFileSize,
+  clearTextOnSubmit = true,
   onError,
   onSubmit,
   children,
@@ -617,6 +618,11 @@ export const PromptInput = ({
     // where user input during async blob conversion would be lost
     if (!usingProvider) {
       form.reset();
+    } else if (clearTextOnSubmit) {
+      form.reset();
+      const textarea = form.querySelector('textarea');
+      if (textarea) textarea.value = '';
+      controller.textInput.clear();
     }
 
     // Convert blob URLs to data URLs asynchronously
