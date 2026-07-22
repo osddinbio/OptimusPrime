@@ -19,6 +19,7 @@ import { PromptDto, DEFAULT_MODEL } from './model.constants';
 
 import { tavily } from '@tavily/core';
 import { ModelProviderService } from './model-provider.service';
+import { PerformanceLoggerService } from '@/logging/performance-logger.service';
 
 @Injectable()
 export class LangGraphService implements OnModuleDestroy, OnModuleInit {
@@ -29,6 +30,7 @@ export class LangGraphService implements OnModuleDestroy, OnModuleInit {
   constructor(
     private configService: ConfigService,
     private readonly modelProviderService: ModelProviderService,
+    private readonly performanceLoggerService: PerformanceLoggerService,
   ) {
     const tavilyApiKey = this.configService.get<string>('TAVILY_API_KEY');
 
@@ -199,7 +201,7 @@ Never use the legacy custom syntax [node:NODE_ID:LABEL].
     });
   }
 
-  public generateKGFastResponseStream(promptDto: PromptDto) {
+  public generateKGFastResponseStream(promptDto: PromptDto, requestId?: string) {
     const request = promptDto as PromptDto & { model?: string; messages?: UIMessage[] };
     const modelId = this.resolveKgModel(request.model);
     const modelRegistry = this.modelProviderService.getRegistryForModel(modelId, request.apiKey);
@@ -207,7 +209,7 @@ Never use the legacy custom syntax [node:NODE_ID:LABEL].
       throw new Error('Model registry is unavailable');
     }
 
-    const allKgTools = this.generateKGTools(promptDto);
+    const allKgTools = this.generateKGTools(promptDto, requestId);
     const fastModeTools: Record<string, any> = {};
 
     if (allKgTools.searchBiomedicalContext) fastModeTools.searchBiomedicalContext = allKgTools.searchBiomedicalContext;
@@ -219,21 +221,58 @@ ${this.NODE_ANNOTATION_INSTRUCTIONS}
 ${this.formatSelectedNodeContext(promptDto)}
 `;
 
+    this.performanceLoggerService.phaseStart(requestId, 'KGFastAgent');
+    const startedAt = Date.now();
+
     return streamText({
       model: (modelRegistry as any).languageModel(modelId),
-      system: systemPrompt, 
+      system: systemPrompt,
       messages: convertToModelMessages(request.messages ?? []),
       tools: fastModeTools,
       temperature: 0.2,
       topP: 0.3,
       maxOutputTokens: 4096,
+      onFinish: ({ finishReason, usage, toolCalls }) => {
+        this.performanceLoggerService.phaseEnd(requestId, 'KGFastAgent');
+        this.performanceLoggerService.llmCall(requestId, {
+          provider: modelId.split(':')[0] ?? null,
+          model: modelId,
+          purpose: 'kg-fast',
+          reasoningLevel: 'low',
+          inputTokens: usage?.inputTokens ?? null,
+          outputTokens: usage?.outputTokens ?? null,
+          toolCalls: toolCalls?.length ?? 0,
+          finishReason,
+          durationMs: Date.now() - startedAt,
+          status: 'success',
+        });
+        this.performanceLoggerService.requestEnd(requestId, { status: 'success', model: modelId });
+      },
+      onError: ({ error }) => {
+        this.performanceLoggerService.phaseEnd(requestId, 'KGFastAgent');
+        const message = error instanceof Error ? error.message : String(error);
+        this.performanceLoggerService.llmCall(requestId, {
+          provider: modelId.split(':')[0] ?? null,
+          model: modelId,
+          purpose: 'kg-fast',
+          reasoningLevel: 'low',
+          durationMs: Date.now() - startedAt,
+          status: 'error',
+          error: message,
+        });
+        this.performanceLoggerService.error(requestId, { phase: 'KGFastAgent', message });
+        this.performanceLoggerService.requestEnd(requestId, { status: 'error', model: modelId });
+      },
     });
   }
 
-  public async generateKGPlan(promptDto: PromptDto): Promise<string> {
+  public async generateKGPlan(promptDto: PromptDto, requestId?: string): Promise<string> {
+    this.performanceLoggerService.phaseStart(requestId, 'PlanningAgent');
+    const startedAt = Date.now();
+    let modelId: string | undefined;
     try {
       const request = promptDto as PromptDto & { model?: string; messages?: UIMessage[] };
-      const modelId = this.resolveKgModel(request.model);
+      modelId = this.resolveKgModel(request.model);
       const modelRegistry = this.modelProviderService.getRegistryForModel(modelId, request.apiKey);
       if (!modelRegistry) {
         throw new Error('Model registry is unavailable');
@@ -261,12 +300,34 @@ ${this.formatSelectedNodeContext(promptDto)}
         temperature: 0.3,
         maxOutputTokens: 4096,
       });
+      this.performanceLoggerService.llmCall(requestId, {
+        provider: modelId.split(':')[0] ?? null,
+        model: modelId,
+        purpose: 'planning',
+        reasoningLevel: 'low',
+        inputTokens: response.usage?.inputTokens ?? null,
+        outputTokens: response.usage?.outputTokens ?? null,
+        toolCalls: 0,
+        finishReason: response.finishReason,
+        durationMs: Date.now() - startedAt,
+        status: 'success',
+      });
       return this.normalizeResponse(response.text);
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.performanceLoggerService.llmCall(requestId, {
+        provider: modelId?.split(':')[0] ?? null,
+        model: modelId ?? null,
+        purpose: 'planning',
+        reasoningLevel: 'low',
+        durationMs: Date.now() - startedAt,
+        status: 'error',
+        error: message,
+      });
       try {
         console.error('[KG PLAN] Model invocation failed', {
           modelId: ((promptDto as any).model) ?? undefined,
-          error: error instanceof Error ? error.message : String(error),
+          error: message,
           stack: error instanceof Error ? error.stack : undefined,
         });
       } catch (logErr) {
@@ -275,24 +336,47 @@ ${this.formatSelectedNodeContext(promptDto)}
 
       console.error('Graceful Fallback Active - KG Planner Error:', error);
       return `1. Inspect graph state\n2. Run graph tools\n3. Validate findings\n4. Synthesize response`;
+    } finally {
+      this.performanceLoggerService.phaseEnd(requestId, 'PlanningAgent');
     }
   }
 
-  public async generateKGChatStream(promptDto: PromptDto) {
-    const plan = await this.generateKGPlan(promptDto);
-    return this.generateKGChatStreamWithPlan(promptDto, plan);
+  private logToolCallsFromStep(requestId: string | undefined, toolCalls: unknown, toolResults: unknown) {
+    const calls = Array.isArray(toolCalls) ? toolCalls : [];
+    const results = Array.isArray(toolResults) ? toolResults : [];
+    const skipTools = new Set(['runCypherQuery', 'searchBiomedicalContext']);
+
+    for (const call of calls as Array<{ toolName?: string; toolCallId?: string }>) {
+      const toolName = call.toolName;
+      if (!toolName || skipTools.has(toolName)) {
+        continue;
+      }
+      const matchingResult = (results as Array<{ toolCallId?: string; result?: unknown }>).find(
+        (result) => result.toolCallId === call.toolCallId,
+      );
+      this.performanceLoggerService.toolCall(requestId, {
+        tool: toolName,
+        durationMs: 0,
+        success: matchingResult !== undefined,
+      });
+    }
   }
 
-  public async generateKGChatStreamWithPlan(promptDto: PromptDto, plan: string) {
+  public async generateKGChatStream(promptDto: PromptDto, requestId?: string) {
+    const plan = await this.generateKGPlan(promptDto, requestId);
+    return this.generateKGChatStreamWithPlan(promptDto, plan, requestId);
+  }
+
+  public async generateKGChatStreamWithPlan(promptDto: PromptDto, plan: string, requestId?: string) {
     const request = promptDto as PromptDto & { model?: string; messages?: UIMessage[] };
-    const modelId = this.resolveKgModel(request.model); 
+    const modelId = this.resolveKgModel(request.model);
     const modelRegistry = this.modelProviderService.getRegistryForModel(modelId, request.apiKey);
     if (!modelRegistry) {
       throw new Error('Model registry is unavailable');
     }
 
     // Destructure runCypherQuery out to explicitly deny the model access to raw Cypher executions
-    const { runCypherQuery, ...tools } = this.generateKGTools(promptDto);
+    const { runCypherQuery, ...tools } = this.generateKGTools(promptDto, requestId);
 
     const systemPrompt = `
 ${this.KG_SYSTEM_PROMPT}
@@ -303,15 +387,52 @@ Approved Execution Plan:
 ${plan}
 `;
 
+    this.performanceLoggerService.phaseStart(requestId, 'KGChatAgent');
+    const startedAt = Date.now();
+
     return streamText({
       model: (modelRegistry as any).languageModel(modelId),
-      system: systemPrompt, 
+      system: systemPrompt,
       messages: convertToModelMessages(request.messages ?? []),
-      tools, 
+      tools,
       stopWhen: stepCountIs(5),
       temperature: 0.6,
       topP: 0.9,
       maxOutputTokens: 4096,
+      onStepFinish: ({ toolCalls: stepToolCalls, toolResults }) => {
+        this.logToolCallsFromStep(requestId, stepToolCalls, toolResults);
+      },
+      onFinish: ({ finishReason, usage, toolCalls }) => {
+        this.performanceLoggerService.phaseEnd(requestId, 'KGChatAgent');
+        this.performanceLoggerService.llmCall(requestId, {
+          provider: modelId.split(':')[0] ?? null,
+          model: modelId,
+          purpose: 'kg-chat',
+          reasoningLevel: 'low',
+          inputTokens: usage?.inputTokens ?? null,
+          outputTokens: usage?.outputTokens ?? null,
+          toolCalls: toolCalls?.length ?? 0,
+          finishReason,
+          durationMs: Date.now() - startedAt,
+          status: 'success',
+        });
+        this.performanceLoggerService.requestEnd(requestId, { status: 'success', model: modelId });
+      },
+      onError: ({ error }) => {
+        this.performanceLoggerService.phaseEnd(requestId, 'KGChatAgent');
+        const message = error instanceof Error ? error.message : String(error);
+        this.performanceLoggerService.llmCall(requestId, {
+          provider: modelId.split(':')[0] ?? null,
+          model: modelId,
+          purpose: 'kg-chat',
+          reasoningLevel: 'low',
+          durationMs: Date.now() - startedAt,
+          status: 'error',
+          error: message,
+        });
+        this.performanceLoggerService.error(requestId, { phase: 'KGChatAgent', message });
+        this.performanceLoggerService.requestEnd(requestId, { status: 'error', model: modelId });
+      },
       // onError: (error) => {
       //   const errorMessage = error instanceof Error ? error.message : String(error);
       //   this.logger.error(`KG chat stream failed: ${errorMessage}`, error instanceof Error ? error.stack : undefined);
@@ -320,7 +441,7 @@ ${plan}
     });
   }
 
-  public generateKGTools(promptDto: PromptDto) {
+  public generateKGTools(promptDto: PromptDto, requestId?: string) {
     const kgTools: Record<string, any> = {};
     const targetDatabase = (promptDto as any).database || 'neo4j';
 
@@ -328,13 +449,29 @@ ${plan}
       description: `Execute a strict read-only Cypher statement against database (${targetDatabase}).`,
       inputSchema: z.object({ query: z.string() }),
       execute: async ({ query }) => {
+        const startedAt = Date.now();
         const session = this.neo4jDriver.session({ database: targetDatabase });
         try {
           const result = await session.run(query);
           const records = this.formatNeo4jData(result.records.map((r) => r.toObject()));
+          this.performanceLoggerService.neo4jQuery(requestId, {
+            queryName: 'runCypherQuery',
+            durationMs: Date.now() - startedAt,
+            rowsReturned: result.records.length,
+            success: true,
+            cypher: query,
+          });
           return { success: true, database: targetDatabase, records };
         } catch (error) {
-          return { success: false, database: targetDatabase, error: error instanceof Error ? error.message : String(error) };
+          const message = error instanceof Error ? error.message : String(error);
+          this.performanceLoggerService.neo4jQuery(requestId, {
+            queryName: 'runCypherQuery',
+            durationMs: Date.now() - startedAt,
+            success: false,
+            error: message,
+            cypher: query,
+          });
+          return { success: false, database: targetDatabase, error: message };
         } finally {
           await session.close();
         }
@@ -350,6 +487,7 @@ ${plan}
           maxResults: z.string().optional().default('5'),
         }),
         execute: async ({ query, includeAnswer, maxResults }) => {
+          const startedAt = Date.now();
           try {
             const res = await this.tavilyClient!.search(query, {
               searchDepth: 'advanced',
@@ -358,13 +496,25 @@ ${plan}
               maxResults: Number(maxResults),
               includeDomains: ['pubmed.ncbi.nlm.nih.gov', 'www.ncbi.nlm.nih.gov', 'www.uniprot.org'],
             });
+            this.performanceLoggerService.externalCall(requestId, {
+              service: 'Tavily/PubMed',
+              durationMs: Date.now() - startedAt,
+              success: true,
+            });
             return {
               answer: res.answer,
               query: res.query,
               results: res.results.map((r: any) => ({ title: r.title, url: r.url, content: r.content })),
             };
           } catch (e) {
-            return { error: e instanceof Error ? e.message : 'Search failed' };
+            const message = e instanceof Error ? e.message : 'Search failed';
+            this.performanceLoggerService.externalCall(requestId, {
+              service: 'Tavily/PubMed',
+              durationMs: Date.now() - startedAt,
+              success: false,
+              error: message,
+            });
+            return { error: message };
           }
         },
       });

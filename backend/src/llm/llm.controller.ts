@@ -31,6 +31,7 @@ import {
 
 import { ThrottlerBehindProxyGuard } from './llm-throttle.guard';
 import { TestPipelineLoggerService } from '@/graph-agent/test-pipeline-logger.service';
+import { PerformanceLoggerService } from '@/logging/performance-logger.service';
 
 function formatOpenAIError(error: unknown, defaultMessage: string): string {
   const message = error instanceof Error ? error.message : defaultMessage;
@@ -70,6 +71,7 @@ export class LlmController {
     private readonly llmService: LlmService,
     private readonly kgLlmService: LangGraphLlmService,
     private readonly testPipelineLoggerService: TestPipelineLoggerService,
+    private readonly performanceLoggerService: PerformanceLoggerService,
   ) { }
 
   private toTraceRequest(promptDto: PromptDto) {
@@ -95,6 +97,14 @@ export class LlmController {
     @Res() res: Response,
   ) {
     const request = this.toTraceRequest(promptDto);
+    const requestId = this.performanceLoggerService.requestStart({
+      route: '/llm/chat',
+      method: 'POST',
+      sessionId: request.sessionId,
+      userId: request.userId,
+      query: this.extractLatestUserText(request.messages),
+      model: request.model || DEFAULT_MODEL,
+    });
 
     return observe(
       async () => {
@@ -109,11 +119,17 @@ export class LlmController {
             },
           });
 
-          const result = this.llmService.generateResponseStream(promptDto);
+          const result = this.llmService.generateResponseStream(promptDto, requestId);
 
           return result.pipeUIMessageStreamToResponse(res);
         } catch (error) {
           const errorMessage = formatOpenAIError(error, 'Failed to generate response stream');
+          this.performanceLoggerService.error(requestId, {
+            phase: 'chat',
+            message: errorMessage,
+            stack: error instanceof Error ? error.stack : undefined,
+          });
+          this.performanceLoggerService.requestEnd(requestId, { status: 'error' });
           throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
         }
       },
@@ -137,6 +153,14 @@ export class LlmController {
   ) {
     const request = this.toTraceRequest(promptDto);
     console.log("kg plan request", promptDto);
+    const requestId = this.performanceLoggerService.requestStart({
+      route: '/llm/kg-plan',
+      method: 'POST',
+      sessionId: request.sessionId,
+      userId: request.userId,
+      query: this.extractLatestUserText(request.messages),
+      model: request.model || DEFAULT_MODEL,
+    });
 
     return observe(
       async () => {
@@ -151,7 +175,8 @@ export class LlmController {
             },
           });
 
-          const plan = await this.kgLlmService.generateKGPlan(promptDto);
+          const plan = await this.kgLlmService.generateKGPlan(promptDto, requestId);
+          this.performanceLoggerService.requestEnd(requestId, { status: 'success' });
 
           return {
             success: true,
@@ -159,6 +184,12 @@ export class LlmController {
           };
         } catch (error) {
           const errorMessage = formatOpenAIError(error, 'Failed to generate KG plan');
+          this.performanceLoggerService.error(requestId, {
+            phase: 'PlanningAgent',
+            message: errorMessage,
+            stack: error instanceof Error ? error.stack : undefined,
+          });
+          this.performanceLoggerService.requestEnd(requestId, { status: 'error' });
           throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
         }
       },
@@ -174,6 +205,15 @@ export class LlmController {
   @Post('explore-chat')
   @UseGuards(ThrottlerBehindProxyGuard)
   async streamExploreResponse(@Body() promptDto: PromptDto, @Res() res: Response) {
+    const requestId = this.performanceLoggerService.requestStart({
+      route: '/llm/explore-chat',
+      method: 'POST',
+      sessionId: promptDto.sessionId,
+      userId: promptDto.userId,
+      query: this.extractLatestUserText(promptDto.messages),
+      model: promptDto.model || DEFAULT_MODEL,
+    });
+
     return observe(
       async () => {
         try {
@@ -187,7 +227,7 @@ export class LlmController {
             },
           });
 
-          const result = this.llmService.generateExploreResponseStream(promptDto);
+          const result = this.llmService.generateExploreResponseStream(promptDto, requestId);
           return pipeUIMessageStreamToResponse({
             response: res,
             stream: result,
@@ -195,6 +235,12 @@ export class LlmController {
           });
         } catch (error) {
           const errorMessage = formatOpenAIError(error, 'Failed to generate explore response stream');
+          this.performanceLoggerService.error(requestId, {
+            phase: 'ExploreAnswerAgent',
+            message: errorMessage,
+            stack: error instanceof Error ? error.stack : undefined,
+          });
+          this.performanceLoggerService.requestEnd(requestId, { status: 'error' });
           throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
         }
       },
@@ -219,6 +265,15 @@ export class LlmController {
   ) {
     console.log("kg chat request", promptDto);
     const request = this.toTraceRequest(promptDto);
+    const requestId = this.performanceLoggerService.requestStart({
+      route: '/llm/kg-chat',
+      method: 'POST',
+      sessionId: request.sessionId,
+      userId: request.userId,
+      query: this.extractLatestUserText(request.messages),
+      model: request.model || DEFAULT_MODEL,
+      selectedNodeCount: request.selectedNodeContext?.length ?? 0,
+    });
 
     return observe(
       async () => {
@@ -244,6 +299,7 @@ export class LlmController {
           const result = await this.kgLlmService.generateKGChatStreamWithPlan(
             promptDto,
             plan,
+            requestId,
           );
 
           return result.pipeUIMessageStreamToResponse(res, {
@@ -266,6 +322,12 @@ export class LlmController {
           });
         } catch (error) {
           const errorMessage = formatOpenAIError(error, 'Failed to generate KG chat stream');
+          this.performanceLoggerService.error(requestId, {
+            phase: 'KGChatAgent',
+            message: errorMessage,
+            stack: error instanceof Error ? error.stack : undefined,
+          });
+          this.performanceLoggerService.requestEnd(requestId, { status: 'error' });
           throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
         }
       },
@@ -290,6 +352,15 @@ export class LlmController {
   ) {
     console.log("kg fast request", promptDto);
     const request = this.toTraceRequest(promptDto);
+    const requestId = this.performanceLoggerService.requestStart({
+      route: '/llm/kg-fast',
+      method: 'POST',
+      sessionId: request.sessionId,
+      userId: request.userId,
+      query: this.extractLatestUserText(request.messages),
+      model: request.model || DEFAULT_MODEL,
+      selectedNodeCount: request.selectedNodeContext?.length ?? 0,
+    });
 
     return observe(
       async () => {
@@ -305,7 +376,7 @@ export class LlmController {
             },
           });
 
-          const result = this.kgLlmService.generateKGFastResponseStream(promptDto);
+          const result = this.kgLlmService.generateKGFastResponseStream(promptDto, requestId);
 
           return result.pipeUIMessageStreamToResponse(res, {
             originalMessages: (request.messages as UIMessage[] | undefined) ?? [],
@@ -327,6 +398,12 @@ export class LlmController {
           });
         } catch (error) {
           const errorMessage = error instanceof Error ? error.message : 'Failed to generate KG fast stream';
+          this.performanceLoggerService.error(requestId, {
+            phase: 'KGFastAgent',
+            message: errorMessage,
+            stack: error instanceof Error ? error.stack : undefined,
+          });
+          this.performanceLoggerService.requestEnd(requestId, { status: 'error' });
           throw new HttpException(errorMessage, HttpStatus.INTERNAL_SERVER_ERROR);
         }
       },
