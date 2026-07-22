@@ -291,7 +291,7 @@ export function SearchTab() {
   const seedFileId = useId();
 
   return (
-    <div className='space-y-4 rounded-lg border border-primary/20 bg-white p-4 shadow-xs sm:space-y-5 sm:p-6 sm:py-4'>
+    <div className='flex flex-col gap-3 rounded-lg border border-primary/20 bg-white p-4 shadow-xs h-full min-h-0'>
       {/* Disease row */}
       <div className='flex items-end justify-between gap-4'>
         <div className='flex-1 space-y-1'>
@@ -429,33 +429,12 @@ export function SearchTab() {
                 </Button>
               </div>
             )}
-
-            {/* Interaction Type */}
-            {/* <div className='space-y-1'>
-        <Label className='font-semibold text-gray-900 text-sm'>Interaction Type</Label>
-        <p className='text-gray-500 text-sm'>
-          Select the interaction dataset to use for network generation
-        </p>
-        <Select
-          value={formData.interactionType[0]}
-          onValueChange={val => setFormData(prev => ({ ...prev, interactionType: [val as 'PPI' | 'INT_ACT' | 'BIO_GRID'] }))}
-        >
-          <SelectTrigger className='mt-2 border border-teal-600 bg-teal-50 text-gray-800 hover:bg-teal-100'>
-            <SelectValue placeholder='Select...' />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value='PPI'>PPI</SelectItem>
-            <SelectItem value='INT_ACT'>INT_ACT</SelectItem>
-            <SelectItem value='BIO_GRID'>BIO_GRID</SelectItem>
-          </SelectContent>
-        </Select>
-      </div> */}
           </div>
         </AlertDialogContent>
       </AlertDialog>
 
       {/* Seed Genes */}
-      <div className='flex flex-col gap-2'>
+      <div className='flex flex-col gap-1 flex-1 min-h-0'>
         <div className='flex items-center gap-1'>
           <Label className='font-bold text-base text-gray-900'>Seed Genes</Label>
           <Tooltip>
@@ -499,18 +478,18 @@ export function SearchTab() {
           </button>
         </p>
 
-        <div className='flex w-fit overflow-hidden rounded-lg border border-gray-200 bg-primary/10 p-1'>
+        <div className='flex w-fit overflow-hidden rounded-lg border border-gray-200 bg-primary/10 p-0.5 mt-1'>
           <button
             type='button'
             onClick={() => setSeedInputMode('type')}
-            className={`rounded-md px-4 py-1.5 font-medium text-sm transition-all ${seedInputMode === 'type' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+            className={`rounded-md px-3 py-1 font-medium text-sm transition-all ${seedInputMode === 'type' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
           >
             Type Genes
           </button>
           <button
             type='button'
             onClick={() => setSeedInputMode('upload')}
-            className={`rounded-md px-4 py-1.5 font-medium text-sm transition-all ${seedInputMode === 'upload' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+            className={`rounded-md px-3 py-1 font-medium text-sm transition-all ${seedInputMode === 'upload' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
           >
             Upload File
           </button>
@@ -520,7 +499,7 @@ export function SearchTab() {
           <Textarea
             id={seedGenesId}
             placeholder='Type seed genes (comma or newline separated)'
-            className='h-40 resize-none rounded-lg border-gray-200 text-sm'
+            className='h-32 resize-none rounded-lg border-gray-200 text-sm mt-1 flex-1 min-h-0'
             value={formData.seedGenes}
             onChange={handleFileRead}
             disabled={topGenesLoading}
@@ -529,7 +508,7 @@ export function SearchTab() {
         )}
 
         {seedInputMode === 'upload' && (
-          <div className='relative'>
+          <div className='relative flex-1 min-h-0 mt-1'>
             <Input
               id={seedFileId}
               type='file'
@@ -549,11 +528,11 @@ export function SearchTab() {
               disabled={topGenesLoading}
             />
             <div
-              className={`flex h-40 cursor-pointer items-center justify-center rounded-lg border-2 border-dashed p-6 text-center transition-all ${uploadedFile ? 'border-primary/30 bg-primary/5 hover:bg-primary/10' : 'border-gray-200 bg-gray-50 hover:border-gray-300 hover:bg-gray-100'}`}
+              className={`flex h-full cursor-pointer items-center justify-center rounded-lg border-2 border-dashed p-4 text-center transition-all ${uploadedFile ? 'border-primary/30 bg-primary/5 hover:bg-primary/10' : 'border-gray-200 bg-gray-50 hover:border-gray-300 hover:bg-gray-100'}`}
             >
               {uploadedFile ? (
                 <div className='flex flex-col items-center gap-2 sm:flex-row sm:gap-3'>
-                  <CheckCircleIcon className='size-7 text-primary' />
+                  <CheckCircleIcon className='size-6 text-primary' />
                   <div className='text-center sm:text-left'>
                     <p className='font-medium text-primary text-sm'>{uploadedFile.name}</p>
                     <p className='text-primary/70 text-xs'>File uploaded successfully</p>
@@ -573,7 +552,7 @@ export function SearchTab() {
                 </div>
               ) : (
                 <div>
-                  <UploadIcon className='mx-auto mb-2 size-9 text-gray-400' />
+                  <UploadIcon className='mx-auto mb-2 size-7 text-gray-400' />
                   <p className='mb-1 text-gray-600 text-sm'>Browse... No file selected.</p>
                   <p className='text-gray-400 text-xs'>Click to upload or drag and drop (.txt only)</p>
                 </div>
@@ -583,11 +562,11 @@ export function SearchTab() {
         )}
       </div>
 
-      <div className='grid grid-cols-1 gap-4 md:grid-cols-2'>
+      <div className='grid grid-cols-1 gap-3 md:grid-cols-2 shrink-0'>
         {graphConfig.map(config => (
           <div key={config.id} className='space-y-1'>
             <div className='flex items-end gap-1'>
-              <Label htmlFor={config.id}>{config.name}</Label>
+              <Label htmlFor={config.id} className='text-sm'>{config.name}</Label>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <InfoIcon size={12} />
@@ -597,7 +576,7 @@ export function SearchTab() {
             </div>
             <Select required value={formData[config.id]} onValueChange={val => handleSelect(val, config.id)}>
               <SelectTrigger
-                className='bg-accent-foreground hover:bg-accent hover:text-accent-foreground'
+                className='h-8 bg-accent-foreground hover:bg-accent hover:text-accent-foreground'
                 id={config.id}
               >
                 <SelectValue placeholder='Select...' />
@@ -614,11 +593,11 @@ export function SearchTab() {
         ))}
       </div>
 
-      <div className='mt-auto flex justify-center pt-2'>
+      <div className='mt-auto flex justify-center pt-1 shrink-0'>
         <Button
           type='button'
           onClick={handleSubmit}
-          className='relative w-full overflow-hidden font-semibold hover:opacity-90'
+          className='relative w-full h-9 overflow-hidden font-semibold hover:opacity-90'
         >
           <AnimatedNetworkBackground
             className='pointer-events-none absolute inset-0 h-full w-full opacity-40'
@@ -628,7 +607,7 @@ export function SearchTab() {
           <span className='relative z-10 flex items-center justify-center'>
             {loading ? (
               <>
-                <LoaderIcon className='mr-2 animate-spin' size={20} />
+                <LoaderIcon className='mr-2 animate-spin' size={18} />
                 <span className='hidden sm:inline'>Checking {geneIDs.length} Genes...</span>
                 <span className='sm:hidden'>Checking Genes...</span>
               </>

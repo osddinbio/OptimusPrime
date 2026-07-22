@@ -77,6 +77,32 @@ type CheckpointType = {
   messageCount: number;
 };
 
+const KG_CHAT_MODELS = [
+  {
+    id: 'nvidia:openai/gpt-oss-120b',
+    provider: 'nvidia',
+    name: 'openai/gpt-oss-120b',
+    label: 'GPT OSS 120B',
+    chef: 'NVIDIA',
+    chefSlug: 'nvidia',
+    providers: ['nvidia'],
+    requiresApiKey: false,
+    isPremium: false,
+  },
+  {
+    id: 'nvidia:deepseek-ai/deepseek-v4-pro',
+    provider: 'nvidia',
+    name: 'deepseek-ai/deepseek-v4-pro',
+    label: 'DeepSeek V4 Pro',
+    chef: 'NVIDIA',
+    chefSlug: 'nvidia',
+    providers: ['nvidia'],
+    requiresApiKey: false,
+    isPremium: false,
+  },
+] as const;
+
+
 const KG_NODE_HREF_PREFIX = '/__kg_node__/';
 
 const MAX_TOOL_OUTPUT_CHARS = 60_000;
@@ -197,24 +223,12 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   const [planError, setPlanError] = React.useState<string | null>(null);
   const planRequestId = React.useRef(0);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
-  const {
-    apiDialogOpen,
-    apiKeyInput,
-    apiKeys,
-    availableModels,
-    handleApiDialogOpenChange,
-    handleDeleteApiKey,
-    handleSaveApiKey,
-    model,
-    modelSelectorOpen,
-    openApiKeyDialog,
-    pendingModelData,
-    selectedModelData,
-    selectModel,
-    setApiKeyInput,
-    setModel,
-    setModelSelectorOpen,
-  } = useLlmModelSelector();
+  const [model, setModel] = React.useState<string>('nvidia:openai/gpt-oss-120b');
+  const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
+  const selectedModelData = React.useMemo(
+    () => KG_CHAT_MODELS.find((entry) => entry.id === model) ?? KG_CHAT_MODELS[0],
+    [model],
+  );
 
   const sessionId = React.useMemo(() => generateSessionId(), []);
 
@@ -553,7 +567,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 	          body: JSON.stringify({
 	            text: trimmedText,
 	            model, 
-	            apiKey: selectedModelData ? apiKeys[selectedModelData.chefSlug] || undefined : undefined,
+	            apiKey: undefined,
 	            database, 
 	            sessionId,
             userId,
@@ -599,7 +613,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         return null;
       }
     },
-    [apiKeys, database, model, selectedModelData, sessionId]
+    [database, model, selectedModelData, sessionId]
   );
 
 	  const handleSubmit = async (message: PromptInputMessage) => {
@@ -607,15 +621,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 	    const hasAttachments = Boolean(message.files?.length);
 
 	    if (!(hasText || hasAttachments)) return;
-
-	    if (selectedModelData?.requiresApiKey && !apiKeys[selectedModelData.chefSlug]) {
-	      openApiKeyDialog(model);
-	      toast.error('API key required', {
-	        description: `Add your ${selectedModelData.chef} API key to use ${selectedModelData.name}.`,
-	      });
-	      return;
-	    }
-
+	    
 	    onChatOpen?.(true);
 
     const currentSigmaInstance = useKGStore.getState().sigmaInstance;
@@ -682,7 +688,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           model, 
           sessionId,
           userId,
-          apiKey: selectedModelData ? apiKeys[selectedModelData.chefSlug] || undefined : undefined,
+          apiKey: undefined,
           selectedNodeContext,
           database, 
           ...(planText ? { plan: planText } : {}),
@@ -834,47 +840,10 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   );
 
 	  const renderPromptInput = () => {
-	    const modelGroups = ['NVIDIA', 'OpenAI', ...new Set(availableModels.map((entry) => entry.chef))].filter(
-	      (chef, index, all) => all.indexOf(chef) === index && availableModels.some((entry) => entry.chef === chef),
-	    );
+	    const modelGroups = [...new Set(KG_CHAT_MODELS.map((entry) => entry.chef))];
 
 	    return (
 	      <PromptInputProvider>
-	        <Dialog open={apiDialogOpen} onOpenChange={handleApiDialogOpenChange}>
-	          <DialogContent>
-	            <DialogHeader>
-	              <DialogTitle>{pendingModelData?.chef ?? 'Provider'} API Key</DialogTitle>
-	              <DialogDescription>
-	                {pendingModelData
-	                  ? `An API key is required to use ${pendingModelData.name}. Your key is stored only in this browser and sent directly with your requests.`
-	                  : 'Please provide your API key to use this model.'}
-	              </DialogDescription>
-	            </DialogHeader>
-	            <Input
-	              type='password'
-	              placeholder='Enter API key'
-	              value={apiKeyInput}
-	              onChange={(event) => setApiKeyInput(event.target.value)}
-	              onKeyDown={(event) => {
-	                if (event.key === 'Enter') {
-	                  handleSaveApiKey();
-	                }
-	              }}
-	              autoFocus
-	            />
-	            <DialogFooter>
-	              {pendingModelData && apiKeys[pendingModelData.chefSlug] && (
-	                <Button variant='destructive' onClick={handleDeleteApiKey} className='mr-auto'>
-	                  Remove Key
-	                </Button>
-	              )}
-	              <Button variant='outline' onClick={() => handleApiDialogOpenChange(false)}>
-	                Cancel
-	              </Button>
-	              <Button onClick={handleSaveApiKey}>Save &amp; Use Model</Button>
-	            </DialogFooter>
-	          </DialogContent>
-	        </Dialog>
 	        <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
           <PromptInputAttachments>
             {(attachment) => <PromptInputAttachment data={attachment} />}
@@ -920,9 +889,6 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 	                      <ModelSelectorName className='flex items-center gap-1.5'>
 	                        <span>{selectedModelData.name}</span>
 	                        {selectedModelData.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
-	                        {selectedModelData.requiresApiKey && !apiKeys[selectedModelData.chefSlug] && (
-	                          <KeyRoundIcon className='size-3 text-amber-500' />
-	                        )}
 	                      </ModelSelectorName>
 	                    )}
 	                  </PromptInputButton>
@@ -933,10 +899,13 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 	                    <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
 	                    {modelGroups.map((chef) => (
 	                      <ModelSelectorGroup heading={chef} key={chef}>
-	                        {availableModels.filter((entry) => entry.chef === chef).map((entry) => (
+	                        {KG_CHAT_MODELS.filter((entry) => entry.chef === chef).map((entry) => (
 	                        <ModelSelectorItem
 	                          key={entry.id}
-	                          onSelect={() => selectModel(entry.id)}
+	                          onSelect={() => {
+                                setModel(entry.id);
+                                setModelSelectorOpen(false);
+                              }}
 	                          value={entry.id}
 	                        >
 	                          <ModelSelectorLogo provider={entry.chefSlug} />
@@ -946,19 +915,6 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 	                              {entry.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
 	                            </div>
 	                          </ModelSelectorName>
-	                          {entry.requiresApiKey && (
-	                            <button
-	                              type='button'
-	                              className='ml-auto rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground'
-	                              title={apiKeys[entry.chefSlug] ? 'Update API key' : 'API key required'}
-	                              onClick={(event) => {
-	                                event.stopPropagation();
-	                                openApiKeyDialog(entry.id);
-	                              }}
-	                            >
-	                              <KeyRoundIcon className={cn('size-3.5', !apiKeys[entry.chefSlug] && 'text-amber-500')} />
-	                            </button>
-	                          )}
 	                          {model === entry.id ? <CheckIcon className='ml-1 size-4' /> : <div className='ml-1 size-4' />}
 	                        </ModelSelectorItem>
 	                        ))}

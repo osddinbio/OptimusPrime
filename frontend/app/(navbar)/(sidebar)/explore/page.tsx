@@ -27,9 +27,10 @@ function ExploreContent() {
     <div className='relative mx-auto min-h-[60vh] max-w-7xl'>
       <div className='flex flex-col gap-4 xl:grid xl:grid-cols-2 xl:items-stretch'>
         {/* Left Panel */}
-        <div className='flex h-full min-h-0 flex-col'>
-          <Tabs defaultValue={defaultTab} className='flex min-h-0 flex-col'>
-            <TabsList className='grid h-auto w-full grid-cols-2 gap-1 rounded-lg bg-[#d6eaea] p-2'>
+        {/* Left Panel */}
+        <div className='flex h-[calc(100vh-6rem)] min-h-0 flex-col'>
+          <Tabs defaultValue={defaultTab} className='flex min-h-0 flex-col h-full'>
+            <TabsList className='grid h-auto w-full grid-cols-2 gap-1 rounded-lg bg-[#d6eaea] p-2 shrink-0'>
               <TabsTrigger
                 value='search'
                 className='h-[90px] min-w-0 whitespace-normal rounded-lg border-0 px-5 py-3 data-[state=active]:bg-white data-[state=active]:shadow-sm'
@@ -67,7 +68,7 @@ function ExploreContent() {
               <SearchTab />
             </TabsContent>
 
-            <TabsContent value='upload' className='mt-4 min-h-0 flex-1'>
+            <TabsContent value='upload' className='mt-4 min-h-0 flex-1 flex flex-col'>
               <UploadTab />
             </TabsContent>
           </Tabs>
@@ -76,7 +77,7 @@ function ExploreContent() {
             <Chat />
           </div>
         </div>
-        <div className='sticky top-4 hidden h-full flex-col xl:flex'>
+        <div className='sticky top-4 hidden h-[calc(100vh-6rem)] flex-col xl:flex'>
           <Chat />
         </div>
       </div>

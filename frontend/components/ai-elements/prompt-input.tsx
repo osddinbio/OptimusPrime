@@ -369,7 +369,9 @@ export type PromptInputProps = Omit<HTMLAttributes<HTMLFormElement>, 'onSubmit' 
   // Minimal constraints
   maxFiles?: number;
   maxFileSize?: number; // bytes
-  // Clear a provider-controlled field before an asynchronous submission completes.`r`n  clearTextOnSubmit?: boolean;`r`n  onError?: (err: { code: 'max_files' | 'max_file_size' | 'accept'; message: string }) => void;
+  // Clear a provider-controlled field before an asynchronous submission completes.
+  clearTextOnSubmit?: boolean;
+  onError?: (err: { code: 'max_files' | 'max_file_size' | 'accept'; message: string }) => void;
   onSubmit: (message: PromptInputMessage, event: FormEvent<HTMLFormElement>) => void | Promise<void>;
 };
 

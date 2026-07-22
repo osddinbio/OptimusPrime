@@ -209,20 +209,20 @@ export function UploadTab() {
   };
 
   return (
-    <div className='w-full border border-slate-200 bg-white p-6 rounded-xl shadow-sm'>
+    <div className='w-full border border-slate-200 bg-white p-4 rounded-xl shadow-sm h-full flex flex-col'>
       <form
         onSubmit={e => {
           e.preventDefault();
           void handleUploadSubmit();
         }}
-        className='space-y-6'
+        className='flex flex-col gap-3 h-full'
       >
         <div className='flex items-start justify-between gap-4'>
-          <div className='space-y-1.5'>
-            <Label htmlFor={uploadFileId} className='font-bold text-xl text-slate-800 tracking-tight'>
+          <div className='space-y-1'>
+            <Label htmlFor={uploadFileId} className='font-bold text-lg text-slate-800 tracking-tight'>
               Upload Network or Knowledge Graph File
             </Label>
-            <p className='text-slate-500 text-[15px] leading-relaxed'>
+            <p className='text-slate-500 text-[14px] leading-relaxed'>
               
             </p>
           </div>
@@ -233,10 +233,10 @@ export function UploadTab() {
                 <Button
                   variant='ghost'
                   size='icon'
-                  className='h-9 w-9 text-slate-400 shrink-0 hover:bg-slate-50'
+                  className='h-8 w-8 text-slate-400 shrink-0 hover:bg-slate-50'
                   type='button'
                 >
-                  <InfoIcon size={20} />
+                  <InfoIcon size={18} />
                 </Button>
               </TooltipTrigger>
               <TooltipContent className='max-w-sm text-xs p-3 space-y-1.5' side='left'>
@@ -249,24 +249,24 @@ export function UploadTab() {
           </TooltipProvider>
         </div>
 
-        <div className='space-y-1'>
+        <div>
           <Input
             id={uploadFileId}
             type='file'
             accept='.csv,.json,.graphml,.gexf,.zip'
             onChange={handleFileChange}
             required
-            className='h-10 cursor-pointer border-dashed border-2 hover:border-teal-500 transition-colors text-sm file:text-xs file:font-semibold'
+            className='h-9 cursor-pointer border-dashed border-2 hover:border-teal-500 transition-colors text-sm file:text-xs file:font-semibold'
           />
         </div>
 
-        <div className='grid grid-cols-1 md:grid-cols-2 gap-4 rounded-xl bg-slate-50 border p-4'>
+        <div className='grid grid-cols-1 md:grid-cols-2 gap-3 rounded-xl bg-slate-50 border p-3 flex-1 min-h-0 overflow-hidden'>
           {Object.entries(SUPPORTED_FORMATS).map(([key, item]) => (
             <div
               key={key}
-              className='flex flex-col justify-between space-y-3 bg-white p-4 rounded-lg border border-slate-200 shadow-xs'
+              className='flex flex-col justify-between space-y-2 bg-white p-3 rounded-lg border border-slate-200 shadow-xs h-full'
             >
-              <div className='space-y-1.5'>
+              <div className='space-y-1'>
                 <div className='flex items-center justify-between'>
                   <h4 className='font-bold text-slate-800 text-sm'>{item.title}</h4>
                 </div>

@@ -42,8 +42,8 @@ export const LLM_MODELS = [
     requiresApiKey: false,
   },
   {
-    id: 'openai:gpt-5-mini',
-    name: 'GPT-5 Mini',
+    id: 'openai:gpt-5.1-mini',
+    name: 'GPT-5.1 Mini',
     chef: 'OpenAI',
     chefSlug: 'openai',
     providers: ['openai'],

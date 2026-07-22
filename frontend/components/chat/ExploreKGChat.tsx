@@ -385,13 +385,36 @@ function toGraphAgentMessages(
   });
 }
 
+const KG_CHAT_MODELS = [
+  {
+    id: 'nvidia:openai/gpt-oss-120b',
+    provider: 'nvidia',
+    name: 'openai/gpt-oss-120b',
+    label: 'GPT OSS 120B',
+    chef: 'NVIDIA',
+    chefSlug: 'nvidia',
+    providers: ['nvidia'],
+    requiresApiKey: false,
+    isPremium: false,
+  },
+  {
+    id: 'nvidia:deepseek-ai/deepseek-v4-pro',
+    provider: 'nvidia',
+    name: 'deepseek-ai/deepseek-v4-pro',
+    label: 'DeepSeek V4 Pro',
+    chef: 'NVIDIA',
+    chefSlug: 'nvidia',
+    providers: ['nvidia'],
+    requiresApiKey: false,
+    isPremium: false,
+  },
+] as const;
+
 export function ExploreKGChat() {
   const router = useRouter();
   const [isChatOpen, setIsChatOpen] = React.useState(false);
-  const [model, setModel] = React.useState<(typeof LLM_MODELS)[number]['id']>(LLM_MODELS[0].id);
+  const [model, setModel] = React.useState<string>('nvidia:openai/gpt-oss-120b');
   const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
-  const [apiDialogOpen, setApiDialogOpen] = React.useState(false);
-  const [apiKey, setApiKey] = React.useState('');
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
   const [networkByMessageId, setNetworkByMessageId] = React.useState<Record<string, AssistantNetworkState>>({});
   const [handoffState, setHandoffState] = React.useState<{ message: string } | null>(null);
@@ -539,7 +562,7 @@ export function ExploreKGChat() {
           model,
           sessionId,
           userId: getUserId(),
-          apiKey: apiKey || undefined,
+          apiKey: undefined,
         },
       },
     );
@@ -845,29 +868,11 @@ export function ExploreKGChat() {
     </Conversation>
   );
 
-  const selectedModelData = LLM_MODELS.find((entry) => entry.id === model);
+  const selectedModelData = KG_CHAT_MODELS.find((entry) => entry.id === model) ?? KG_CHAT_MODELS[0];
+  const modelGroups = [...new Set(KG_CHAT_MODELS.map((entry) => entry.chef))];
 
   const renderPromptInput = () => (
     <PromptInputProvider>
-      <Dialog open={apiDialogOpen} onOpenChange={setApiDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>OpenAI API Key</DialogTitle>
-            <DialogDescription>
-              Please provide your OpenAI API key to use this model.
-            </DialogDescription>
-          </DialogHeader>
-          <Input 
-            type="password" 
-            placeholder="API Key (Optional)" 
-            value={apiKey} 
-            onChange={(e) => setApiKey(e.target.value)}
-          />
-          <DialogFooter>
-            <Button onClick={() => setApiDialogOpen(false)}>Save</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
       <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
         <PromptInputAttachments>{(attachment) => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
         <PromptInputBody>
@@ -898,15 +903,14 @@ export function ExploreKGChat() {
                 <ModelSelectorInput placeholder='Search models...' />
                 <ModelSelectorList>
                   <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
-                  {['OpenAI'].map((chef) => (
+                  {modelGroups.map((chef) => (
                     <ModelSelectorGroup heading={chef} key={chef}>
-                      {LLM_MODELS.filter((entry) => entry.chef === chef).map((entry) => (
+                      {KG_CHAT_MODELS.filter((entry) => entry.chef === chef).map((entry) => (
                         <ModelSelectorItem
                           key={entry.id}
                           onSelect={() => {
                             setModel(entry.id);
                             setModelSelectorOpen(false);
-                            setApiDialogOpen(true);
                           }}
                           value={entry.id}
                         >
