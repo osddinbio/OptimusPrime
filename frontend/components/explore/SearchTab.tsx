@@ -291,7 +291,8 @@ export function SearchTab() {
   const seedFileId = useId();
 
   return (
-    <div className='flex flex-col gap-3 rounded-lg border border-primary/20 bg-white p-4 shadow-xs h-full min-h-0'>
+    <div className='flex flex-col rounded-lg border border-primary/20 bg-white p-4 shadow-xs h-full min-h-0'>
+      <div className='flex-1 overflow-y-auto min-h-0 pr-2 flex flex-col gap-3'>
       {/* Disease row */}
       <div className='flex items-end justify-between gap-4'>
         <div className='flex-1 space-y-1'>
@@ -592,8 +593,9 @@ export function SearchTab() {
           </div>
         ))}
       </div>
+      </div>
 
-      <div className='mt-auto flex justify-center pt-1 shrink-0'>
+      <div className='mt-auto flex justify-center pt-4 shrink-0'>
         <Button
           type='button'
           onClick={handleSubmit}
