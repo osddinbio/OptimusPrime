@@ -78,6 +78,7 @@ import {
   usePromptInputController,
 } from '../ai-elements/prompt-input';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '../ai-elements/reasoning';
+import { ActivityTimeline, ExecutionPlan } from './ResearchAssistant';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
 import { Button } from '../ui/button';
 import {
@@ -235,12 +236,6 @@ function GraphEvidencePanel({ bundle }: { bundle: GraphEvidenceBundle }) {
         <div className='mt-2 text-slate-700'>
           <span className='font-medium'>Resolved:</span>{' '}
           {bundle.resolvedEntities.map((entity) => `${entity.displayName} (${entity.typeName})`).join(', ')}
-        </div>
-      )}
-
-      {bundle.plan.length > 0 && (
-        <div className='mt-2 text-slate-700'>
-          <span className='font-medium'>Plan:</span> {bundle.plan.map((step) => step.description).join(' | ')}
         </div>
       )}
 
@@ -582,19 +577,24 @@ function ReasoningEvidenceDisclosure(props: {
   evidence: GraphEvidenceBundle | null;
   actions: GraphAction[];
   reasoningParts: string[];
+  debugSteps: GraphDebugStep[];
 }) {
-  const { evidence, actions, reasoningParts } = props;
-  if (!evidence && actions.length === 0 && reasoningParts.length === 0) {
+  const { evidence, actions, reasoningParts, debugSteps } = props;
+  if (!evidence && actions.length === 0 && reasoningParts.length === 0 && debugSteps.length === 0) {
     return null;
   }
 
   return (
     <Collapsible className='mt-2 ml-10 rounded-lg border border-slate-200 bg-white shadow-sm'>
-      <CollapsibleTrigger className='flex w-full items-center justify-between px-3 py-2 text-left text-slate-700 text-sm'>
+      {/* <CollapsibleTrigger className='flex w-full items-center justify-between px-3 py-2 text-left text-slate-700 text-sm'>
         <span className='font-medium'>Show Reasoning &amp; Evidence</span>
         <ChevronDownIcon className='size-4' />
-      </CollapsibleTrigger>
-      <CollapsibleContent className='border-t bg-slate-50 px-2 py-2'>
+      </CollapsibleTrigger> */}
+      <CollapsibleContent className='space-y-2 border-t bg-slate-50 px-2 py-2'>
+        {evidence && evidence.plan.length > 0 && (
+          <ExecutionPlan plan={evidence.plan} debugSteps={debugSteps} className='mt-0 ml-0' />
+        )}
+        {debugSteps.length > 0 && <ActivityTimeline steps={debugSteps} className='mt-0 ml-0' />}
         {reasoningParts.length > 0 && (
           <div className='mb-2 rounded-md border border-slate-200 bg-white p-2'>
             <div className='mb-1 font-semibold text-slate-900 text-sm'>Reasoning</div>
@@ -1337,6 +1337,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           const hasTextPart = message.parts.some((part) => part.type === 'text');
           const evidencePart = message.parts.find((part): part is GraphEvidencePart => isGraphEvidencePart(part)) ?? null;
           const actionsPart = message.parts.find((part): part is GraphActionsPart => isGraphActionsPart(part)) ?? null;
+          const debugSteps = message.parts.filter(isGraphDebugPart).flatMap((part) => part.data);
           const reasoningParts = message.parts
             .filter((part): part is Extract<GraphAgentPart, { type: 'reasoning' }> => part.type === 'reasoning')
             .map((part) => part.text);
@@ -1356,7 +1357,12 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                   liveContext,
                 })
               : [];
-          const isAssistantDataOnlyMessage = message.role === 'assistant' && !hasTextPart && !hasAttachments;
+          const isAssistantDataOnlyMessage =
+            message.role === 'assistant' &&
+            !hasTextPart &&
+            !hasAttachments &&
+            debugSteps.length === 0 &&
+            !evidencePart;
 
           if (isAssistantDataOnlyMessage) {
             return null;
@@ -1365,6 +1371,16 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           return (
             <React.Fragment key={message.id}>
               <div className='fade-in slide-in-from-bottom-10 animate-in duration-300'>
+                {/* Live progress while the agent is still working: no answer text yet, so this is
+                    the only thing to show. Once text starts, the same data moves into the
+                    collapsed "Show Reasoning & Evidence" section below instead of staying open
+                    here too - otherwise it looks like the timeline repeats after the answer. */}
+                {message.role === 'assistant' && !hasTextPart && debugSteps.length > 0 && (
+                  <>
+                    <ExecutionPlan plan={evidencePart?.data.plan ?? []} debugSteps={debugSteps} defaultOpen />
+                    <ActivityTimeline steps={debugSteps} defaultOpen />
+                  </>
+                )}
                 {hasAttachments && (
                   <MessageAttachments className='mb-2'>
                     {message.parts
@@ -1445,8 +1461,9 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                       evidence={evidencePart?.data ?? null}
                       actions={actionsPart?.data ?? []}
                       reasoningParts={reasoningParts}
+                      debugSteps={debugSteps}
                     />
-                    <FollowUpSuggestions suggestions={suggestions} onPick={handleSuggestionPick} />
+                    {/* <FollowUpSuggestions suggestions={suggestions} onPick={handleSuggestionPick} /> */}
                   </>
                 )}
               </div>

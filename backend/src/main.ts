@@ -10,6 +10,10 @@ import { initializeLangfuseTracing } from './instrumentation';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import * as express from 'express'; // 1. Import express to access its json body-parser middleware
 
+// gzip buffers writes until enough bytes accumulate, so streamed chat responses
+// (agent debug steps, tokens) arrive in one burst at the end instead of live.
+const STREAMING_ROUTE_PREFIXES = ['/llm/chat', '/llm/kg-chat', '/llm/kg-fast', '/llm/explore-chat', '/graph-agent/chat'];
+
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const configService = app.get(ConfigService);
@@ -48,7 +52,16 @@ async function bootstrap() {
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
   
-	  app.use(compression());
+	  app.use(
+	    compression({
+	      filter: (req, res) => {
+	        if (STREAMING_ROUTE_PREFIXES.some((prefix) => req.path.startsWith(prefix))) {
+	          return false;
+	        }
+	        return compression.filter(req, res);
+	      },
+	    }),
+	  );
 	  app.use(json({ limit: '50mb' }));
 	  app.use(urlencoded({ extended: true, limit: '50mb' }));
 	  app.use(cookieParser());

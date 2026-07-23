@@ -67,6 +67,19 @@ export interface ErrorParams {
   durationBeforeFailureMs?: number;
 }
 
+export interface AgentStepParams {
+  sessionId?: string;
+  query?: string;
+  stage: string;
+  title: string;
+  status: string;
+  summary?: string;
+  /** Whatever the step received to work with (resolved entities, plan batch, graph context, etc). */
+  input?: unknown;
+  /** Whatever the step produced (evidence counts, validation result, generated plan, etc). */
+  output?: unknown;
+}
+
 const DEBUG_CYPHER = /^(1|true|yes|on)$/i.test(process.env.PERF_LOG_DEBUG_CYPHER ?? '');
 
 const PHASE_SUMMARY_FIELD_MAP: Record<string, string> = {
@@ -320,6 +333,26 @@ export class PerformanceLoggerService implements OnModuleDestroy {
       durationMs: params.durationMs,
       success: params.success ?? true,
       error: params.error ?? null,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  /**
+   * Per-step trace for agent pipelines (e.g. OptimusKG's graph-agent): what the step
+   * was given and what it produced, so a request can be replayed from the log alone.
+   */
+  agentStep(requestId: string | undefined, params: AgentStepParams) {
+    this.enqueueWrite({
+      type: 'agent_step',
+      requestId: requestId ?? null,
+      sessionId: params.sessionId ?? null,
+      query: params.query ?? null,
+      stage: params.stage,
+      title: params.title,
+      status: params.status,
+      summary: params.summary ?? null,
+      input: params.input ?? null,
+      output: params.output ?? null,
       timestamp: new Date().toISOString(),
     });
   }

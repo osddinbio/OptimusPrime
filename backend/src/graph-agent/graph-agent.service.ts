@@ -37,6 +37,7 @@ import { ReplanningAgentService } from './replanning-agent.service';
 import { GraphValidationService } from './graph-validation.service';
 import { FollowUpSuggestionService } from './follow-up-suggestion.service';
 import { TestPipelineLoggerService } from './test-pipeline-logger.service';
+import { PerformanceLoggerService } from '@/logging/performance-logger.service';
 
 const MAX_REPLAN_ATTEMPTS = 2;
 
@@ -62,6 +63,7 @@ export class GraphAgentService {
     private readonly followUpSuggestionService: FollowUpSuggestionService,
     private readonly reasoningAgentService: ReasoningAgentService,
     private readonly testPipelineLoggerService: TestPipelineLoggerService,
+    private readonly performanceLoggerService: PerformanceLoggerService,
   ) {}
 
   createChatStream(promptDto: GraphAgentChatRequestDto) {
@@ -79,9 +81,25 @@ export class GraphAgentService {
       networkContext: this.summarizeNetworkContext(promptDto.networkContext),
     });
 
+    const requestId = this.performanceLoggerService.requestStart({
+      route: '/graph-agent/chat',
+      method: 'POST',
+      sessionId,
+      userId: promptDto.userId,
+      query,
+      model: requestedModel,
+      selectedNodeCount: promptDto.selectedNodeContext?.length ?? 0,
+      selectedEdgeCount: promptDto.selectedEdgeContext?.length ?? 0,
+    });
+    const debugCtx = { requestId, sessionId, query };
+
     return createUIMessageStream<GraphAgentUIMessage>({
       originalMessages: messages,
       onFinish: async ({ responseMessage, finishReason, isAborted }) => {
+        this.performanceLoggerService.requestEnd(requestId, {
+          status: isAborted ? 'error' : 'success',
+          model: requestedModel,
+        });
         await this.testPipelineLoggerService.logGraphAgentChat({
           source: 'graph-agent/chat',
           sessionId,
@@ -114,7 +132,7 @@ export class GraphAgentService {
 
         if (previousState.pendingClarification && !clarificationResolution) {
           const pendingClarification = previousState.pendingClarification;
-          this.writeDebugStep(writer, {
+          this.writeDebugStep(debugCtx, writer, {
             stage: 'clarification',
             title: 'Pending clarification still blocks execution',
             status: 'warning',
@@ -205,7 +223,7 @@ export class GraphAgentService {
 
         const effectiveQuery = clarificationResolution?.originalQuery ?? query;
         if (clarificationResolution) {
-          this.writeDebugStep(writer, {
+          this.writeDebugStep(debugCtx, writer, {
             stage: 'clarification',
             title: 'Pending clarification resolved',
             status: 'success',
@@ -230,7 +248,7 @@ export class GraphAgentService {
             networkContext: promptDto.networkContext,
             model,
           }));
-        this.writeDebugStep(writer, {
+        this.writeDebugStep(debugCtx, writer, {
           stage: 'routing',
           title: 'Query routed',
           status: 'success',
@@ -261,7 +279,7 @@ export class GraphAgentService {
           networkContext: promptDto.networkContext,
           state: previousState,
         });
-        this.writeDebugStep(writer, {
+        this.writeDebugStep(debugCtx, writer, {
           stage: 'graph-context',
           title: 'Graph context assembled',
           status: 'success',
@@ -284,7 +302,7 @@ export class GraphAgentService {
               graphContext,
               model,
             });
-        this.writeDebugStep(writer, {
+        this.writeDebugStep(debugCtx, writer, {
           stage: 'decomposition',
           title: queryDecomposition ? 'LLM query decomposition generated' : 'No decomposition needed',
           status: queryDecomposition ? 'success' : 'info',
@@ -324,7 +342,7 @@ export class GraphAgentService {
                 model,
               })
             : this.createEmptyExtractedQuery(effectiveQuery, queryDecomposition);
-        this.writeDebugStep(writer, {
+        this.writeDebugStep(debugCtx, writer, {
           stage: 'extraction',
           title: extractedQuery.llmAssisted ? 'Hybrid extraction completed' : 'Deterministic extraction completed',
           status: 'success',
@@ -361,7 +379,7 @@ export class GraphAgentService {
             decomposition: queryDecomposition,
             model,
           }));
-        this.writeDebugStep(writer, {
+        this.writeDebugStep(debugCtx, writer, {
           stage: 'intent',
           title: intent.llmAssisted ? 'Hybrid intent classification completed' : 'Deterministic intent classification completed',
           status: 'success',
@@ -399,7 +417,7 @@ export class GraphAgentService {
         );
 
         if (intent.operation === 'network-summary' && promptDto.networkContext) {
-          this.writeDebugStep(writer, {
+          this.writeDebugStep(debugCtx, writer, {
             stage: 'answer',
             title: 'Visible network shortcut selected',
             status: 'success',
@@ -498,7 +516,7 @@ export class GraphAgentService {
           queryRoute.requiresEntityResolution &&
           localResolution.ambiguous.length > 0
         ) {
-          this.writeDebugStep(writer, {
+          this.writeDebugStep(debugCtx, writer, {
             stage: 'clarification',
             title: 'Visible graph ambiguity detected',
             status: 'warning',
@@ -642,7 +660,7 @@ export class GraphAgentService {
           : queryRoute.requiresEntityResolution
             ? this.getUnresolvedMentionTexts(extractedQuery.mentions, resolvedQueryEntities)
             : [];
-        this.writeDebugStep(writer, {
+        this.writeDebugStep(debugCtx, writer, {
           stage: 'resolution',
           title: 'Entity resolution completed',
           status: unresolvedMentions.length > 0 ? 'warning' : 'success',
@@ -666,7 +684,7 @@ export class GraphAgentService {
             resolvedEntities,
           });
           if (discoveryAssessment.shouldClarify) {
-            this.writeDebugStep(writer, {
+            this.writeDebugStep(debugCtx, writer, {
               stage: 'clarification',
               title: 'Discovery query is too broad',
               status: 'warning',
@@ -757,7 +775,7 @@ export class GraphAgentService {
 
           const discoveryAmbiguities = await this.findDiscoveryAmbiguities(extractedQuery, unresolvedMentions);
           if (discoveryAmbiguities.length > 0) {
-            this.writeDebugStep(writer, {
+            this.writeDebugStep(debugCtx, writer, {
               stage: 'clarification',
               title: 'Discovery seed is ambiguous',
               status: 'warning',
@@ -888,7 +906,7 @@ export class GraphAgentService {
           queryRoute.requiresEntityResolution &&
           this.shouldBlockOnUnresolvedMentions(extractedQuery.mentions.length, intent.operation, unresolvedMentions)
         ) {
-          this.writeDebugStep(writer, {
+          this.writeDebugStep(debugCtx, writer, {
             stage: 'resolution',
             title: 'Execution blocked by unresolved mentions',
             status: 'warning',
@@ -981,7 +999,7 @@ export class GraphAgentService {
         let graphValidation: GraphEvidenceBundle['graphValidation'];
         let currentPlanBatch = accumulatedPlan;
         let replanAttempts = 0;
-        this.writeDebugStep(writer, {
+        this.writeDebugStep(debugCtx, writer, {
           stage: 'planning',
           title: 'Retrieval plan generated',
           status: accumulatedPlan.length > 0 ? 'success' : 'warning',
@@ -1007,7 +1025,7 @@ export class GraphAgentService {
           accumulatedEvidence.push(...retrieval.evidence);
           accumulatedWarnings.push(...retrieval.warnings);
           accumulatedGraphActions.push(...retrieval.graphActions);
-          this.writeDebugStep(writer, {
+          this.writeDebugStep(debugCtx, writer, {
             stage: 'retrieval',
             title: 'Retrieval batch executed',
             status: retrieval.evidence.length > 0 ? 'success' : 'warning',
@@ -1041,7 +1059,7 @@ export class GraphAgentService {
             ...evidenceBundle,
             graphValidation,
           };
-          this.writeDebugStep(writer, {
+          this.writeDebugStep(debugCtx, writer, {
             stage: 'validation',
             title: graphValidation.passed ? 'Graph validation passed' : 'Graph validation requested recovery',
             status: graphValidation.passed ? 'success' : 'warning',
@@ -1075,7 +1093,7 @@ export class GraphAgentService {
           }
 
           replanAttempts += 1;
-          this.writeDebugStep(writer, {
+          this.writeDebugStep(debugCtx, writer, {
             stage: 'replanning',
             title: 'Additional retrieval planned',
             status: 'info',
@@ -1139,7 +1157,7 @@ export class GraphAgentService {
             ...evidenceBundle,
             graphValidation,
           };
-          this.writeDebugStep(writer, {
+          this.writeDebugStep(debugCtx, writer, {
             stage: 'retrieval',
             title: 'Visible network fallback used',
             status: 'warning',
@@ -1200,7 +1218,7 @@ export class GraphAgentService {
           graphContext,
           resolvedEntities,
         });
-        this.writeDebugStep(writer, {
+        this.writeDebugStep(debugCtx, writer, {
           stage: 'interpretation',
           title: 'Graph interpretation prepared',
           status: 'success',
@@ -1221,7 +1239,7 @@ export class GraphAgentService {
           graphValidation: evidenceBundle.graphValidation,
           memory: nextState.memory,
         });
-        this.writeDebugStep(writer, {
+        this.writeDebugStep(debugCtx, writer, {
           stage: 'answer',
           title: 'Final answer synthesis started',
           status: 'success',
@@ -1248,7 +1266,7 @@ export class GraphAgentService {
         });
 
         if (!synthesisStream) {
-          this.writeDebugStep(writer, {
+          this.writeDebugStep(debugCtx, writer, {
             stage: 'answer',
             title: 'Reasoning model unavailable',
             status: 'warning',
@@ -1461,6 +1479,7 @@ export class GraphAgentService {
   }
 
   private writeDebugStep(
+    debugCtx: { requestId: string; sessionId: string; query: string },
     writer: UIMessageStreamWriter<GraphAgentUIMessage>,
     step: Omit<GraphDebugStep, 'id' | 'createdAt'>,
   ) {
@@ -1487,6 +1506,16 @@ export class GraphAgentService {
       ],
     });
     this.logAgentEvent(`step.${step.stage}`, normalizedStep);
+    // Durable, queryable trace of what each pipeline stage received and produced.
+    this.performanceLoggerService.agentStep(debugCtx.requestId, {
+      sessionId: debugCtx.sessionId,
+      query: debugCtx.query,
+      stage: step.stage,
+      title: step.title,
+      status: step.status,
+      summary: step.summary,
+      output: step.details ?? null,
+    });
   }
 
   private logAgentEvent(event: string, payload: unknown) {

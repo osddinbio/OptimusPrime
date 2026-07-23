@@ -7,15 +7,15 @@ import { Suspense } from 'react';
 
 import { Chat } from '@/components/chat';
 import { SearchTab, UploadTab } from '@/components/explore';
-// import { KnowledgeGraphTabOptimus } from '@/components/explore/KnowledgeGraphTabOptimus';
+import { KnowledgeGraphTabOptimus } from '@/components/explore/KnowledgeGraphTabOptimus';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
-// const ExploreKGChat = dynamic(
-//   () => import('@/components/chat-optimus/ExploreKGChat').then((module) => module.ExploreKGChat),
-//   {
-//     ssr: false,
-//   },
-// );
+const ExploreKGChat = dynamic(
+  () => import('@/components/chat-optimus/ExploreKGChat').then((module) => module.ExploreKGChat),
+  {
+    ssr: false,
+  },
+);
 
 function ExploreContent() {
   const searchParams = useSearchParams();
@@ -78,7 +78,8 @@ function ExploreContent() {
           </div>
         </div>
         <div className='sticky top-4 hidden h-[calc(100vh-6rem)] flex-col xl:flex'>
-          <Chat />
+          <KnowledgeGraphTabOptimus />
+          <ExploreKGChat />
         </div>
       </div>
     </div>
