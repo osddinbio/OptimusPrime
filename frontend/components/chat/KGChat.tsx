@@ -861,7 +861,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
               </PromptInputActionMenu>
               <PromptInputSpeechButton textareaRef={textareaRef} />
               
-              <button
+              {/* <button
                 type="button"
                 onClick={() => {
                   const nextState = !isFastMode;
@@ -879,7 +879,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
               >
                 <ZapIcon className={cn('size-3.5', isFastMode && 'fill-amber-500 text-amber-500 animate-pulse')} />
                 <span>Fast Mode</span>
-              </button>
+              </button> */}
 
 	              <ModelSelector onOpenChange={setModelSelectorOpen} open={modelSelectorOpen}>
 	                <ModelSelectorTrigger asChild>
