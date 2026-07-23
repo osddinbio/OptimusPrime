@@ -28,7 +28,7 @@ function ExploreContent() {
       <div className='flex flex-col gap-4 xl:grid xl:grid-cols-2 xl:items-stretch'>
         {/* Left Panel */}
         {/* Left Panel */}
-        <div className='flex h-[calc(100vh-6rem)] min-h-0 flex-col'>
+        <div className='flex h-[calc(100vh-9rem)] min-h-0 flex-col'>
           <Tabs defaultValue={defaultTab} className='flex min-h-0 flex-col h-full'>
             <TabsList className='grid h-auto w-full grid-cols-2 gap-1 rounded-lg bg-[#d6eaea] p-2 shrink-0'>
               <TabsTrigger
@@ -77,7 +77,7 @@ function ExploreContent() {
             <Chat />
           </div>
         </div>
-        <div className='sticky top-4 hidden h-[calc(100vh-6rem)] flex-col xl:flex'>
+        <div className='sticky top-4 hidden h-[calc(100vh-9rem)] flex-col xl:flex'>
           <Chat />
         </div>
       </div>
