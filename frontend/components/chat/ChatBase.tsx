@@ -477,7 +477,7 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
         <PromptInput globalDrop multiple onSubmit={handleSubmit}>
           <PromptInputAttachments>{attachment => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
           <PromptInputBody>
-            <PromptInputTextarea ref={textareaRef} disabled={status === 'error'} />
+            <PromptInputTextarea ref={textareaRef} disabled={status === 'error' || status === 'submitted' || status === 'streaming'} />
           </PromptInputBody>
           <PromptInputFooter>
             <PromptInputTools>

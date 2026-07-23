@@ -17,7 +17,6 @@ import { NETWORK_STORAGE_KEYS } from '@/lib/interface/knowledge-graph';
 import { distinct, idbRequestToPromise, idbTransactionDone, openDB } from '@/lib/utils';
 import { detectUploadType } from '@/utils/filedetector';
 
-
 const uploadUrl = process.env.NEXT_GRAPH_UPLOAD_URL || 'http://localhost:8001/upload';
 const SUPPORTED_FORMATS = {
   network: {
@@ -217,15 +216,13 @@ export function UploadTab() {
         }}
         className='flex flex-col h-full'
       >
-        <div className='flex-1 overflow-y-auto min-h-0 pr-2 flex flex-col gap-3'>
+        <div className='overflow-y-auto min-h-0 shrink pr-2 flex flex-col gap-5 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]'>
         <div className='flex items-start justify-between gap-4'>
           <div className='space-y-1'>
             <Label htmlFor={uploadFileId} className='font-bold text-lg text-slate-800 tracking-tight'>
               Upload Network or Knowledge Graph File
             </Label>
-            <p className='text-slate-500 text-[14px] leading-relaxed'>
-              
-            </p>
+            
           </div>
 
           <TooltipProvider>
@@ -309,7 +306,7 @@ export function UploadTab() {
         </div>
         </div>
 
-        <div className='mt-auto flex justify-center pt-4 shrink-0'>
+        <div className='flex justify-center pt-2 shrink-0'>
         <Button type='submit' className='relative w-full overflow-hidden font-semibold hover:opacity-90' disabled={loading}>
           <AnimatedNetworkBackground
             className='pointer-events-none absolute inset-0 h-full w-full opacity-40'

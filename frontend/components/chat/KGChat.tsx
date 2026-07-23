@@ -849,7 +849,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
             {(attachment) => <PromptInputAttachment data={attachment} />}
           </PromptInputAttachments>
           <PromptInputBody>
-            <PromptInputTextarea ref={textareaRef} disabled={status === 'error'} />
+            <PromptInputTextarea ref={textareaRef} disabled={status === 'error' || status === 'submitted' || status === 'streaming' || planStatus === 'loading'} />
           </PromptInputBody>
           <PromptInputFooter>
             <PromptInputTools>
@@ -924,7 +924,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 	                </ModelSelectorContent>
 	              </ModelSelector>
             </PromptInputTools>
-            <PromptInputSubmit status={status} onClick={handleSubmitAction} />
+            <PromptInputSubmit status={planStatus === 'loading' ? 'submitted' : status} onClick={handleSubmitAction} />
           </PromptInputFooter>
         </PromptInput>
       </PromptInputProvider>

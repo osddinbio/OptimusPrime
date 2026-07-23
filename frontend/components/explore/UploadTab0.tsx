@@ -175,7 +175,7 @@ export function UploadTab() {
         }}
         className='flex flex-col h-full'
       >
-        <div className='flex-1 overflow-y-auto min-h-0 pr-2 flex flex-col gap-3'>
+        <div className='overflow-y-auto min-h-0 shrink pr-2 flex flex-col gap-3 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]'>
         <div className='flex items-start justify-between gap-4'>
           <div className='space-y-1.5'>
             <Label htmlFor={uploadFileId} className='font-bold text-xl text-slate-800 tracking-tight'>
@@ -268,7 +268,7 @@ export function UploadTab() {
         </div>
         </div>
 
-        <div className='mt-auto flex justify-center pt-4 shrink-0'>
+        <div className='flex justify-center pt-4 shrink-0'>
         <Button type='submit' className='relative w-full overflow-hidden font-semibold hover:opacity-90'>
           <AnimatedNetworkBackground
             className='pointer-events-none absolute inset-0 h-full w-full opacity-40'

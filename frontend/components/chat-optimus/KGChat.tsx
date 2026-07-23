@@ -1538,7 +1538,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           <PromptInputBody>
             <PromptInputTextarea
               ref={textareaRef}
-              disabled={status === 'error'}
+              disabled={status === 'error' || status === 'submitted' || status === 'streaming'}
               onChange={(event) => setDraftText(event.target.value)}
             />
           </PromptInputBody>

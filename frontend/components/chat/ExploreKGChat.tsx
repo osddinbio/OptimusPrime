@@ -876,7 +876,7 @@ export function ExploreKGChat() {
       <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
         <PromptInputAttachments>{(attachment) => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
         <PromptInputBody>
-          <PromptInputTextarea ref={textareaRef} disabled={status === 'error'} />
+          <PromptInputTextarea ref={textareaRef} disabled={status === 'error' || status === 'submitted' || status === 'streaming'} />
         </PromptInputBody>
         <PromptInputFooter>
           <PromptInputTools>
