@@ -58,3 +58,31 @@
   - no new query-specific retrieval tools
   - no Cypher generation by the LLM
   - Neo4j retrieval and graph algorithms remain deterministic
+
+## Phase 4
+
+- Status: complete
+- Motivation: entity resolution ran unconditionally for every query that had extractable
+  mentions/concepts, even for graph-wide operations (schema, relationship-type, network-statistics,
+  community-detection analyses) that only ever consume the already-selected/visible graph scope and
+  never a resolved entity anchor - wasted Neo4j candidate-search calls on every such query.
+- Completed in this slice:
+  - intent classification now runs before entity extraction (classify() never depended on
+    extractedQuery for the actual decision, only for merging constraints/requestedOutputs, so this
+    is free ordering slack that lets the classified operation gate what happens next)
+  - entity resolution is skipped entirely for `GRAPH_QUERY`-routed queries whose classified
+    operation is schema-analysis / graph-relationship-analysis / network-statistics /
+    community-detection (`GRAPH_WIDE_OPERATIONS` in graph-agent.service.ts) - these operations only
+    ever consumed graphAnalysisScope in retrieval-planning-agent.service.ts, never resolvedEntities
+  - mentions without their own type hints from extraction now fall back to the classified intent's
+    requestedEntityTypes before resolution, so candidate ranking has a type signal instead of
+    matching on text alone (previously computed but unused by resolution)
+- Explicitly not done (evaluated and deferred - see below):
+  - a full split of `RetrievalPlanningAgentService.plan()` into a pre-resolution "abstract plan"
+    (unresolved-mention-based) and a post-resolution "bind" pass was scoped and then dropped:
+    `plan()` is 2200+ lines with resolvedEntities-derived facts threaded through nearly every
+    operation branch, not just param-filling at the end - rewriting it to work off unresolved
+    mentions would be a full redesign of the core retrieval planner with high regression risk
+    across dozens of operation types, for benefit already captured more cheaply above
+  - `ReplanningAgentService` is untouched - it already hand-builds its own plan steps from
+    resolvedEntities/anchors independent of `.plan()`, strictly after the first resolution pass

@@ -136,61 +136,6 @@ const SINGLE_MENTION_PATTERNS: Array<{
   },
 ];
 
-export const GRAPH_AGENT_EXTRACTION_JSON_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['mentions', 'concepts'],
-  properties: {
-    mentions: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['text', 'span', 'typeHints', 'source'],
-        properties: {
-          text: { type: 'string' },
-          span: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['start', 'end'],
-            properties: {
-              start: { type: 'integer', minimum: 0 },
-              end: { type: 'integer', minimum: 0 },
-            },
-          },
-          typeHints: {
-            type: 'array',
-            items: { type: 'string' },
-          },
-          source: { type: 'string', enum: ['query'] },
-        },
-      },
-    },
-    concepts: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['text', 'span', 'category', 'source'],
-        properties: {
-          text: { type: 'string' },
-          span: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['start', 'end'],
-            properties: {
-              start: { type: 'integer', minimum: 0 },
-              end: { type: 'integer', minimum: 0 },
-            },
-          },
-          category: { type: 'string' },
-          source: { type: 'string', enum: ['query'] },
-        },
-      },
-    },
-  },
-} as const;
-
 const HYBRID_EXTRACTION_SCHEMA = z.object({
   mentions: z
     .array(
@@ -495,18 +440,6 @@ export class EntityExtractionService {
     }
     if (normalized.includes('phenotype')) {
       hints.push('Phenotype');
-    }
-    if (/^tau$|microtubule associated protein tau/.test(normalized)) {
-      hints.push('Gene', 'Protein');
-    }
-    if (/amyloid|amyloid beta|beta amyloid/.test(normalized)) {
-      hints.push('Protein', 'BiologicalProcess', 'Pathway');
-    }
-    if (/alpha-synuclein|synuclein|snca/.test(normalized)) {
-      hints.push('Gene', 'Protein');
-    }
-    if (/lrrk2|apoe|app|psen1|psen2|mapt/.test(normalized)) {
-      hints.push('Gene', 'Protein');
     }
     if (normalized.includes('anatom') || normalized.includes('tissue') || normalized.includes('organ')) {
       hints.push('Anatomy');

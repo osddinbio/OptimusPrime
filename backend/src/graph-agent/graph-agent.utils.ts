@@ -1,6 +1,39 @@
 import neo4j, { type Node as Neo4jNode, type Relationship as Neo4jRelationship } from 'neo4j-driver';
-import type { GraphAgentUIMessage } from './graph-agent.types';
+import type { ExtractedMention, GraphAgentUIMessage, QueryCategory, QueryIntentClassification } from './graph-agent.types';
 import type { SerializedGraphPayload } from '@/optimuskg/optimuskg.service';
+
+// Operations that only ever analyze the already-selected/visible graph scope
+// (retrieval-planning-agent.service.ts's schema-analysis / graph-relationship-analysis /
+// network-statistics / community-detection branches) - never a resolved entity anchor -
+// and only when the route is a plain GRAPH_QUERY, not MIXED_QUERY where resolved
+// entities can still feed the analysis scope.
+const GRAPH_WIDE_OPERATIONS = new Set<QueryIntentClassification['operation']>([
+  'schema-analysis',
+  'graph-relationship-analysis',
+  'network-statistics',
+  'community-detection',
+]);
+
+export function shouldSkipResolutionForGraphWideOperation(
+  queryCategory: QueryCategory,
+  operation: QueryIntentClassification['operation'],
+): boolean {
+  return queryCategory === 'GRAPH_QUERY' && GRAPH_WIDE_OPERATIONS.has(operation);
+}
+
+/**
+ * Mentions without their own type hints (extraction couldn't tell what kind of entity they
+ * are) fall back to the classified intent's requestedEntityTypes, so resolution's candidate
+ * ranking (matchesType below) has something to work with instead of matching on text alone.
+ */
+export function applyIntentTypeHints(mentions: ExtractedMention[], requestedEntityTypes: string[]): ExtractedMention[] {
+  if (requestedEntityTypes.length === 0) {
+    return mentions;
+  }
+  return mentions.map((mention) =>
+    mention.typeHints.length > 0 ? mention : { ...mention, typeHints: requestedEntityTypes },
+  );
+}
 
 export function toNumber(value: unknown): number {
   if (neo4j.isInt(value)) {
@@ -99,6 +132,11 @@ export function serializeGraphFromRecords(
       };
     }),
   };
+}
+
+/** Sort [label, count] entries by count desc, then label asc - the tie-break used everywhere counts get ranked. */
+export function compareCountEntriesDesc([labelA, countA]: [string, number], [labelB, countB]: [string, number]) {
+  return countB - countA || labelA.localeCompare(labelB);
 }
 
 export function normalizeNodeType(value: string) {

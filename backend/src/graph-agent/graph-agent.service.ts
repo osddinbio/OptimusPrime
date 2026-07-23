@@ -26,7 +26,11 @@ import type {
   QueryRoute,
   ResolvedEntity,
 } from './graph-agent.types';
-import { extractLatestUserText } from './graph-agent.utils';
+import {
+  applyIntentTypeHints,
+  extractLatestUserText,
+  shouldSkipResolutionForGraphWideOperation,
+} from './graph-agent.utils';
 import { IntentAgentService } from './intent-agent.service';
 import { ReasoningAgentService } from './reasoning-agent.service';
 import { RetrievalPlanningAgentService } from './retrieval-planning-agent.service';
@@ -332,6 +336,47 @@ export class GraphAgentService {
               }
             : undefined,
         });
+        // Intent runs before extraction: classify() only needs query/route/graphContext/decomposition
+        // (extractedQuery is an optional, constraints-only input), so the operation is known as early
+        // as decomposition allows - which lets resolution below skip itself for graph-wide operations
+        // that never needed resolved entities in the first place.
+        const intent =
+          clarificationResolution?.intent ??
+          (await this.intentAgentService.classify({
+            query: effectiveQuery,
+            queryRoute,
+            graphContext,
+            decomposition: queryDecomposition,
+            model,
+          }));
+        this.writeDebugStep(debugCtx, writer, {
+          stage: 'intent',
+          title: intent.llmAssisted ? 'Hybrid intent classification completed' : 'Deterministic intent classification completed',
+          status: 'success',
+          summary: `Selected ${intent.primary} / ${intent.operation} as the execution path.`,
+          details: {
+            primary: intent.primary,
+            operation: intent.operation,
+            requestedEntityTypes: intent.requestedEntityTypes,
+            allowContextFallback: intent.allowContextFallback,
+            radius: intent.radius,
+            constraints: intent.constraints,
+            requestedOutputs: intent.requestedOutputs,
+          },
+          llm: intent.llmAssisted
+            ? {
+                used: true,
+                mode: 'assisted',
+                deductions: [
+                  `Primary intent: ${intent.primary}`,
+                  `Operation: ${intent.operation}`,
+                  ...intent.requestedEntityTypes.map((type) => `Requested entity type: ${type}`),
+                  ...((intent.constraints ?? []).map((constraint) => `Constraint: ${constraint}`)),
+                  ...((intent.requestedOutputs ?? []).map((output) => `Requested output: ${output}`)),
+                ],
+              }
+            : undefined,
+        });
         const extractedQuery = clarificationResolution?.extractedQuery
           ? clarificationResolution.extractedQuery
           : queryRoute.requiresEntityExtraction
@@ -365,44 +410,6 @@ export class GraphAgentService {
                   ...extractedQuery.concepts.map((concept) => `Concept: ${concept.text}`),
                   ...extractedQuery.constraints.map((constraint) => `Constraint: ${constraint}`),
                   ...extractedQuery.requestedOutputs.map((output) => `Requested output: ${output}`),
-                ],
-              }
-            : undefined,
-        });
-        const intent =
-          clarificationResolution?.intent ??
-          (await this.intentAgentService.classify({
-            query: effectiveQuery,
-            queryRoute,
-            graphContext,
-            extractedQuery,
-            decomposition: queryDecomposition,
-            model,
-          }));
-        this.writeDebugStep(debugCtx, writer, {
-          stage: 'intent',
-          title: intent.llmAssisted ? 'Hybrid intent classification completed' : 'Deterministic intent classification completed',
-          status: 'success',
-          summary: `Selected ${intent.primary} / ${intent.operation} as the execution path.`,
-          details: {
-            primary: intent.primary,
-            operation: intent.operation,
-            requestedEntityTypes: intent.requestedEntityTypes,
-            allowContextFallback: intent.allowContextFallback,
-            radius: intent.radius,
-            constraints: intent.constraints,
-            requestedOutputs: intent.requestedOutputs,
-          },
-          llm: intent.llmAssisted
-            ? {
-                used: true,
-                mode: 'assisted',
-                deductions: [
-                  `Primary intent: ${intent.primary}`,
-                  `Operation: ${intent.operation}`,
-                  ...intent.requestedEntityTypes.map((type) => `Requested entity type: ${type}`),
-                  ...((intent.constraints ?? []).map((constraint) => `Constraint: ${constraint}`)),
-                  ...((intent.requestedOutputs ?? []).map((output) => `Requested output: ${output}`)),
                 ],
               }
             : undefined,
@@ -639,13 +646,18 @@ export class GraphAgentService {
         const unresolvedLocalMentions = extractedQuery.mentions.filter(
           (mention) => !localResolution.resolvedMentionTexts.has(mention.text.trim().toLowerCase()),
         );
+        // Known graph-wide operations only ever consume graphContext's selected/visible scope,
+        // never a resolved entity anchor - skip the Neo4j resolution round-trip entirely for them.
+        const skipsResolutionForGraphWideOp =
+          shouldSkipResolutionForGraphWideOperation(queryRoute.category, intent.operation);
+        const shouldResolveEntities = queryRoute.requiresEntityResolution && !skipsResolutionForGraphWideOp;
         const resolvedQueryEntities = clarificationResolution?.resolvedEntities
           ? clarificationResolution.resolvedEntities
-          : queryRoute.requiresEntityResolution
+          : shouldResolveEntities
             ? [
                 ...localResolution.resolvedEntities,
                 ...(await this.entityResolutionAgentService.resolveEntities(
-                  unresolvedLocalMentions,
+                  applyIntentTypeHints(unresolvedLocalMentions, intent.requestedEntityTypes),
                   localResolution.resolvedEntities.length > 0 ? [] : extractedQuery.concepts,
                 )),
               ]
@@ -657,15 +669,16 @@ export class GraphAgentService {
         });
         const unresolvedMentions = clarificationResolution
           ? []
-          : queryRoute.requiresEntityResolution
+          : shouldResolveEntities
             ? this.getUnresolvedMentionTexts(extractedQuery.mentions, resolvedQueryEntities)
             : [];
         this.writeDebugStep(debugCtx, writer, {
           stage: 'resolution',
-          title: 'Entity resolution completed',
+          title: skipsResolutionForGraphWideOp ? 'Entity resolution skipped' : 'Entity resolution completed',
           status: unresolvedMentions.length > 0 ? 'warning' : 'success',
-          summary:
-            resolvedEntities.length > 0
+          summary: skipsResolutionForGraphWideOp
+            ? `Skipped: ${intent.operation} analyzes the current graph scope directly and never needs a resolved entity anchor.`
+            : resolvedEntities.length > 0
               ? `Resolved ${resolvedEntities.length} entity anchor${resolvedEntities.length === 1 ? '' : 's'}${unresolvedMentions.length > 0 ? `, with ${unresolvedMentions.length} unresolved mention${unresolvedMentions.length === 1 ? '' : 's'}` : ''}.`
               : unresolvedMentions.length > 0
                 ? `No entities were resolved; ${unresolvedMentions.length} mention${unresolvedMentions.length === 1 ? '' : 's'} remain unresolved.`
@@ -674,6 +687,7 @@ export class GraphAgentService {
             locallyResolvedEntities: localResolution.resolvedEntities,
             resolvedEntities,
             unresolvedMentions,
+            skippedForGraphWideOperation: skipsResolutionForGraphWideOp,
           },
         });
 

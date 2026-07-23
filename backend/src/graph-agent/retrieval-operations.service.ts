@@ -2,7 +2,14 @@ import { Injectable } from '@nestjs/common';
 import neo4j, { type Node as Neo4jNode, type Relationship as Neo4jRelationship } from 'neo4j-driver';
 import { OptimusKgService, type SerializedGraphPayload } from '@/optimuskg/optimuskg.service';
 import type { GraphEvidenceItem, RetrievalPlanStep, ResolvedEntity } from './graph-agent.types';
-import { compactRecord, parseJsonRecord, parseStringArray, serializeGraphFromRecords, toNumber } from './graph-agent.utils';
+import {
+  compactRecord,
+  compareCountEntriesDesc,
+  parseJsonRecord,
+  parseStringArray,
+  serializeGraphFromRecords,
+  toNumber,
+} from './graph-agent.utils';
 import { CypherAgentService } from './cypher-agent.service';
 
 export interface RetrievalOperationResult {
@@ -1444,7 +1451,7 @@ export class RetrievalOperationsService {
     }
 
     const topNodeTypes = [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .sort(compareCountEntriesDesc)
       .slice(0, 4)
       .map(([type, count]) => ({ type, count }));
 

@@ -30,7 +30,7 @@ export class CypherAgentService {
     );
   }
 
-  estimateCost(query: string) {
+  private estimateCost(query: string) {
     const normalized = query.toLowerCase();
     const usesVariableLength = /-\[[^\]]*\*\d*\.\.?\d*\]-/.test(normalized) || /shortestpath\s*\(/i.test(normalized);
     const hasCall = /\bcall\b/i.test(normalized);

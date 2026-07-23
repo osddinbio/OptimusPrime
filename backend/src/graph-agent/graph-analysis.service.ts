@@ -4,7 +4,7 @@ import { Neo4jService } from '@/neo4j/neo4j.service';
 import { OptimusKgService, type SerializedGraphPayload } from '@/optimuskg/optimuskg.service';
 import type { GraphEvidenceItem } from './graph-agent.types';
 import { type GraphSetOperation, scoreGraphEvidence } from './graph-reasoning.utils';
-import { compactRecord, parseStringArray, serializeGraphFromRecords, toNumber } from './graph-agent.utils';
+import { compactRecord, compareCountEntriesDesc, parseStringArray, serializeGraphFromRecords, toNumber } from './graph-agent.utils';
 
 const GRAPH_ANALYSIS_QUERY_TIMEOUT_MS = 8000;
 const DEFAULT_GRAPH_ANALYSIS_NODE_LIMIT = 2000;
@@ -943,7 +943,7 @@ export class GraphAnalysisService {
         }
 
         const dominantTypes = [...typedCounts.entries()]
-          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+          .sort(compareCountEntriesDesc)
           .slice(0, 4)
           .map(([type]) => type);
 
@@ -1607,7 +1607,7 @@ export class GraphAnalysisService {
       .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
       .map(([type, value]) => ({ type, count: value.count, sampleLabels: value.sampleLabels }));
     const dominantRelationships = [...relationshipCounts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .sort(compareCountEntriesDesc)
       .slice(0, 8)
       .map(([relation, count]) => ({
         relation,
@@ -1631,7 +1631,7 @@ export class GraphAnalysisService {
       hubNodes,
       centralNodes,
       relationshipCounts: [...relationshipCounts.entries()]
-        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .sort(compareCountEntriesDesc)
         .map(([relation, count]) => ({ relation, count })),
       nodeTypeDistribution,
       dominantRelationships,
@@ -1863,26 +1863,6 @@ export class GraphAnalysisService {
     return [];
   }
 
-  private summarizeNodeTypes(graph: SerializedGraphPayload) {
-    const topTypes = this.topNodeTypes(graph);
-    return topTypes.length > 0
-      ? `Top node types: ${topTypes.map(({ type, count }) => `${type} (${count})`).join(', ')}.`
-      : 'Top node types were not available.';
-  }
-
-  private topNodeTypes(graph: SerializedGraphPayload) {
-    const counts = new Map<string, number>();
-    for (const node of graph.nodes) {
-      const type = String(node.attributes.nodeType ?? node.attributes.typeCode ?? 'Entity');
-      counts.set(type, (counts.get(type) ?? 0) + 1);
-    }
-
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, 6)
-      .map(([type, count]) => ({ type, count }));
-  }
-
   private buildNodeTypeEvidenceItems(graph: SerializedGraphPayload, topology: GraphTopologySummary) {
     return topology.nodeTypeDistribution.slice(0, 12).map((entry, index) => {
       const typedNodes = graph.nodes.filter((node) => {
@@ -1954,7 +1934,7 @@ export class GraphAnalysisService {
       }
 
       const dominantNodeTypes = [...typeCounts.entries()]
-        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .sort(compareCountEntriesDesc)
         .slice(0, 3)
         .map(([type]) => type);
 

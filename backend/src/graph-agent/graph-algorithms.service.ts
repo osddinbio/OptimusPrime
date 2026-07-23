@@ -10,6 +10,7 @@ import { RedisService } from '@/redis/redis.service';
 import type { SerializedGraphPayload } from '@/optimuskg/optimuskg.service';
 import type { GraphAction, GraphEvidenceItem } from './graph-agent.types';
 import { GraphMaterializationService } from './graph-materialization.service';
+import { compareCountEntriesDesc } from './graph-agent.utils';
 
 interface GraphAlgorithmResult {
   items: GraphEvidenceItem[];
@@ -437,7 +438,7 @@ export class GraphAlgorithmsService {
       counts.set(type, (counts.get(type) ?? 0) + 1);
     }
     return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .sort(compareCountEntriesDesc)
       .slice(0, 4)
       .map(([type]) => type);
   }

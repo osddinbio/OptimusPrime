@@ -42,7 +42,7 @@ import { createStepId, matchesType } from './graph-agent.utils';
 
 const EXTRACTED_ITEM_KIND_VALUES = ['entity', 'concept'] as const;
 const ACCEPTED_SEED_KIND_VALUES = ['primary', 'related'] as const;
-const REJECTED_REASON_VALUES = ['no_match', 'below_threshold', 'ambiguous', 'deprioritized'] as const;
+const REJECTED_REASON_VALUES = ['no_match', 'below_threshold', 'ambiguous'] as const;
 const CANDIDATE_STAGE_VALUES = [
   'exact-typed',
   'alias-typed',
@@ -407,14 +407,8 @@ export class ExploreAnswerNetworkService {
     );
 
     const highlightNodeIds = buildResult.highlightNodeIds;
-    const graphActions = this.normalizeGraphActions([], graph, highlightNodeIds);
-    const evidenceItems = this.ensureEvidenceItems(
-      [],
-      graph,
-      resolvedEntities,
-      stored,
-      highlightNodeIds,
-    );
+    const graphActions = this.buildLoadSubgraphAction(graph, highlightNodeIds);
+    const evidenceItems = this.buildEvidenceItems(graph, resolvedEntities, stored, highlightNodeIds);
     const evidenceBundle = this.evidenceAgentService.buildBundle({
       query: stored.query,
       items: evidenceItems,
@@ -934,7 +928,7 @@ export class ExploreAnswerNetworkService {
     };
   }
 
-  private createGraphRankingContext(graph: SerializedGraphPayload, anchorNodeIds: string[]) {
+  private buildAdjacency(graph: SerializedGraphPayload) {
     const adjacency = new Map<string, Set<string>>();
     for (const node of graph.nodes) {
       adjacency.set(node.key, new Set<string>());
@@ -943,6 +937,11 @@ export class ExploreAnswerNetworkService {
       adjacency.get(edge.source)?.add(edge.target);
       adjacency.get(edge.target)?.add(edge.source);
     }
+    return adjacency;
+  }
+
+  private createGraphRankingContext(graph: SerializedGraphPayload, anchorNodeIds: string[]) {
+    const adjacency = this.buildAdjacency(graph);
 
     const nearestAnchor = this.computeNearestAnchorTree(adjacency, anchorNodeIds);
     const perAnchorDistances = new Map<string, Map<string, number>>();
@@ -1137,14 +1136,7 @@ export class ExploreAnswerNetworkService {
     });
     const seedRetention = primarySeeds.every((seed) => graph.nodes.some((node) => node.key === seed.id));
     const intentCoverage = coverageByType.every((coverage) => coverage.satisfied);
-    const adjacency = new Map<string, Set<string>>();
-    for (const node of graph.nodes) {
-      adjacency.set(node.key, new Set<string>());
-    }
-    for (const edge of graph.edges) {
-      adjacency.get(edge.source)?.add(edge.target);
-      adjacency.get(edge.target)?.add(edge.source);
-    }
+    const adjacency = this.buildAdjacency(graph);
 
     const connectedToAnchors = this.computeConnectedNodes(adjacency, anchorNodeIds);
     const connectedNodeRatio = graph.nodes.length === 0 ? 0 : connectedToAnchors.size / graph.nodes.length;
@@ -1501,17 +1493,12 @@ export class ExploreAnswerNetworkService {
     return [...deduped.values()];
   }
 
-  private ensureEvidenceItems(
-    items: GraphEvidenceItem[],
+  private buildEvidenceItems(
     graph: SerializedGraphPayload,
     resolvedEntities: ResolvedEntity[],
     stored: StoredPreparation,
     highlightNodeIds: string[],
   ): GraphEvidenceItem[] {
-    if (items.length > 0) {
-      return items;
-    }
-
     return [
       {
         id: createStepId('explore-graph-evidence'),
@@ -1569,48 +1556,17 @@ export class ExploreAnswerNetworkService {
     };
   }
 
-  private collectHighlightNodeIds(graphActions: GraphAction[], fallbackNodeIds: string[]) {
-    const highlighted = graphActions.flatMap((action) => {
-      if (action.type === 'load-subgraph') {
-        return action.highlightNodeIds ?? [];
-      }
-      if (action.type === 'focus-nodes') {
-        return action.nodeIds;
-      }
-      return action.type === 'highlight-path' ? action.nodeIds : [];
-    });
-
-    return this.mergeUnique(highlighted, fallbackNodeIds).slice(0, 12);
-  }
-
-  private normalizeGraphActions(
-    graphActions: GraphAction[],
-    graph: SerializedGraphPayload,
-    highlightNodeIds: string[],
-  ) {
-    if (graphActions.length === 0) {
-      return [
-        {
-          id: createStepId('explore-load-subgraph'),
-          type: 'load-subgraph' as const,
-          mode: 'replace' as const,
-          graph,
-          highlightNodeIds,
-          focusMode: 'fit-viewport' as const,
-        },
-      ];
-    }
-
-    return graphActions.map((action) =>
-      action.type === 'load-subgraph'
-        ? {
-            ...action,
-            mode: 'replace',
-            highlightNodeIds: action.highlightNodeIds?.length ? action.highlightNodeIds : highlightNodeIds,
-            focusMode: 'fit-viewport' as const,
-          }
-        : action,
-    );
+  private buildLoadSubgraphAction(graph: SerializedGraphPayload, highlightNodeIds: string[]) {
+    return [
+      {
+        id: createStepId('explore-load-subgraph'),
+        type: 'load-subgraph' as const,
+        mode: 'replace' as const,
+        graph,
+        highlightNodeIds,
+        focusMode: 'fit-viewport' as const,
+      },
+    ];
   }
 
   private buildSearchVariants(item: ExtractedItem) {

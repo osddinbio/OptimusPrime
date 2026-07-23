@@ -93,9 +93,6 @@ export class FollowUpSuggestionService {
       if (normalized.length === 0 || seen.has(normalized)) {
         return false;
       }
-      if (seen.has(normalized)) {
-        return false;
-      }
       seen.add(normalized);
       return true;
     }).slice(0, 3);
