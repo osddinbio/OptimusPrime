@@ -365,12 +365,22 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     useChat({
       transport: chatTransport, 
       onError(error) {
-        toast.error('Failed to fetch response from LLM', {
-          cancel: { label: 'Close', onClick() {} },
-          description:
-            error.message ||
-            'The response stream ended unexpectedly. Your completed tool results are preserved; retry to continue.',
-        });
+        const isTimeout = error.message?.toLowerCase().includes('timeout') || error.name === 'TimeoutError';
+
+        if (isTimeout) {
+          toast.error('NVIDIA Services Unavailable', {
+            cancel: { label: 'Close', onClick() {} },
+            description:
+              'The NVIDIA servers are currently experiencing high traffic or are temporarily down. Please wait a few moments and try your request again.',
+          });
+        } else {
+          toast.error('Failed to fetch response from LLM', {
+            cancel: { label: 'Close', onClick() {} },
+            description:
+              error.message ||
+              'The response stream ended unexpectedly. Your completed tool results are preserved; retry to continue.',
+          });
+        }
       },
       sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
       async onToolCall({ toolCall }) {
@@ -861,7 +871,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
               </PromptInputActionMenu>
               <PromptInputSpeechButton textareaRef={textareaRef} />
               
-              <button
+              {/* <button
                 type="button"
                 onClick={() => {
                   const nextState = !isFastMode;
@@ -879,7 +889,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
               >
                 <ZapIcon className={cn('size-3.5', isFastMode && 'fill-amber-500 text-amber-500 animate-pulse')} />
                 <span>Fast Mode</span>
-              </button>
+              </button> */}
 
 	              <ModelSelector onOpenChange={setModelSelectorOpen} open={modelSelectorOpen}>
 	                <ModelSelectorTrigger asChild>
