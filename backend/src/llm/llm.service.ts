@@ -28,6 +28,7 @@ import {
   type BiomedicalAnswer,
   type BiomedicalExtraction,
 } from '@/graph-agent/biomedical-answer.contract';
+import { PerformanceLoggerService } from '@/logging/performance-logger.service';
 
 type ExploreChatDataParts = {
   biomedicalAnswer: BiomedicalAnswer;
@@ -42,6 +43,7 @@ export class LlmService {
   constructor(
     private configService: ConfigService,
     private readonly modelProviderService: ModelProviderService,
+    private readonly performanceLoggerService: PerformanceLoggerService,
   ) {
     if (!this.configService.get<string>('NVIDIA_API_KEY')) {
       throw new Error('NVIDIA_API_KEY is not configured in environment variables');
@@ -91,7 +93,7 @@ INTERACTION GUIDELINES:
 
 REMEMBER: You are driving a powerful visualization dashboard. Your tool calls directly update the user's screen. Make it dynamic and interactive.`;
 
-  generateResponseStream(promptDto: PromptDto) {
+  generateResponseStream(promptDto: PromptDto, requestId?: string) {
     // OpenAI models are bring-your-own-key and bypass the nvidia-only resolveModel() default
     const model = promptDto.model?.startsWith('openai:')
       ? promptDto.model
@@ -151,6 +153,40 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
       options.topP = 0.7;
       options.maxOutputTokens = 4096;
     }
+
+    this.performanceLoggerService.phaseStart(requestId, 'ReasoningAgent');
+    const startedAt = Date.now();
+    options.onFinish = ({ finishReason, usage }: { finishReason: string; usage?: { inputTokens?: number; outputTokens?: number } }) => {
+      this.performanceLoggerService.phaseEnd(requestId, 'ReasoningAgent');
+      this.performanceLoggerService.llmCall(requestId, {
+        provider: model.split(':')[0] ?? null,
+        model,
+        purpose: 'chat',
+        reasoningLevel: isReasoning ? 'high' : 'low',
+        inputTokens: usage?.inputTokens ?? null,
+        outputTokens: usage?.outputTokens ?? null,
+        toolCalls: 0,
+        finishReason,
+        durationMs: Date.now() - startedAt,
+        status: 'success',
+      });
+      this.performanceLoggerService.requestEnd(requestId, { status: 'success', model });
+    };
+    options.onError = ({ error }: { error: unknown }) => {
+      this.performanceLoggerService.phaseEnd(requestId, 'ReasoningAgent');
+      const message = error instanceof Error ? error.message : String(error);
+      this.performanceLoggerService.llmCall(requestId, {
+        provider: model.split(':')[0] ?? null,
+        model,
+        purpose: 'chat',
+        reasoningLevel: isReasoning ? 'high' : 'low',
+        durationMs: Date.now() - startedAt,
+        status: 'error',
+        error: message,
+      });
+      this.performanceLoggerService.error(requestId, { phase: 'ReasoningAgent', message });
+      this.performanceLoggerService.requestEnd(requestId, { status: 'error', model });
+    };
 
     return streamText(options);
   }
@@ -511,7 +547,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     return kgTools;
   }
 
-  generateExploreResponseStream(promptDto: PromptDto) {
+  generateExploreResponseStream(promptDto: PromptDto, requestId?: string) {
     const model = this.resolveExploreModel(promptDto.model as ModelId | undefined);
     const isReasoning = this.modelProviderService.isReasoningModel(model);
     const modelRegistry = this.modelProviderService.getRegistryForModel(model, promptDto.apiKey);
@@ -525,7 +561,9 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
       originalMessages: messages as ExploreChatUIMessage[],
       execute: async ({ writer }) => {
         const structuredAnswer =
-          query.length > 0 ? await this.generateExploreBiomedicalAnswer(query, messages, model, promptDto.apiKey) : undefined;
+          query.length > 0
+            ? await this.generateExploreBiomedicalAnswer(query, messages, model, promptDto.apiKey, requestId)
+            : undefined;
         if (structuredAnswer && this.hasSufficientBiomedicalExtraction(structuredAnswer.answer, structuredAnswer)) {
           this.writeText(writer, structuredAnswer.answer);
           writer.write({
@@ -533,6 +571,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
             id: `biomedical-answer-${Date.now()}`,
             data: structuredAnswer,
           });
+          this.performanceLoggerService.requestEnd(requestId, { status: 'success', model });
           return;
         }
 
@@ -552,10 +591,31 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
           fallbackOptions.maxOutputTokens = 4096;
         }
 
+        const startedAt = Date.now();
+        fallbackOptions.onFinish = ({ finishReason, usage }: { finishReason: string; usage?: { inputTokens?: number; outputTokens?: number } }) => {
+          this.performanceLoggerService.llmCall(requestId, {
+            provider: model.split(':')[0] ?? null,
+            model,
+            purpose: 'explore-fallback',
+            reasoningLevel: isReasoning ? 'high' : 'low',
+            inputTokens: usage?.inputTokens ?? null,
+            outputTokens: usage?.outputTokens ?? null,
+            toolCalls: 0,
+            finishReason,
+            durationMs: Date.now() - startedAt,
+            status: 'success',
+          });
+          this.performanceLoggerService.requestEnd(requestId, { status: 'success', model });
+        };
         const fallback = streamText(fallbackOptions);
         writer.merge(fallback.toUIMessageStream<ExploreChatUIMessage>());
       },
-      onError: (error) => (error instanceof Error ? error.message : 'Explore chat request failed'),
+      onError: (error) => {
+        const message = error instanceof Error ? error.message : 'Explore chat request failed';
+        this.performanceLoggerService.error(requestId, { phase: 'ExploreAnswerAgent', message });
+        this.performanceLoggerService.requestEnd(requestId, { status: 'error', model });
+        return message;
+      },
     });
   }
 
@@ -564,7 +624,9 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     messages: UIMessage[],
     model: ModelId,
     apiKey?: string,
+    requestId?: string,
   ) {
+    this.performanceLoggerService.phaseStart(requestId, 'ExploreAnswerAgent');
     try {
       const draftAnswer = this.extractLatestAssistantText(messages);
       const isReasoning = this.modelProviderService.isReasoningModel(model);
@@ -588,12 +650,29 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
         generateObjectOptions.maxOutputTokens = 1800;
       }
 
-      const { object } = await generateObject(generateObjectOptions) as { object: BiomedicalAnswer };
+      const startedAt = Date.now();
+      const { object, finishReason, usage } = (await generateObject(generateObjectOptions)) as {
+        object: BiomedicalAnswer;
+        finishReason: string;
+        usage?: { inputTokens?: number; outputTokens?: number };
+      };
+      this.performanceLoggerService.llmCall(requestId, {
+        provider: model.split(':')[0] ?? null,
+        model,
+        purpose: 'explore-biomedical-answer',
+        reasoningLevel: isReasoning ? 'high' : 'low',
+        inputTokens: usage?.inputTokens ?? null,
+        outputTokens: usage?.outputTokens ?? null,
+        toolCalls: 0,
+        finishReason,
+        durationMs: Date.now() - startedAt,
+        status: 'success',
+      });
       if (this.hasSufficientBiomedicalExtraction(object.answer, object)) {
         return object;
       }
 
-      const recovered = await this.recoverBiomedicalExtraction(query, object.answer, model, apiKey);
+      const recovered = await this.recoverBiomedicalExtraction(query, object.answer, model, apiKey, requestId);
       if (recovered) {
         const patched = {
           ...object,
@@ -606,8 +685,18 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
       }
 
       return undefined;
-    } catch {
+    } catch (error) {
+      this.performanceLoggerService.llmCall(requestId, {
+        provider: model.split(':')[0] ?? null,
+        model,
+        purpose: 'explore-biomedical-answer',
+        durationMs: 0,
+        status: 'error',
+        error: error instanceof Error ? error.message : String(error),
+      });
       return undefined;
+    } finally {
+      this.performanceLoggerService.phaseEnd(requestId, 'ExploreAnswerAgent');
     }
   }
 
@@ -616,7 +705,9 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     answer: string,
     model: ModelId,
     apiKey?: string,
+    requestId?: string,
   ): Promise<BiomedicalExtraction | undefined> {
+    const startedAt = Date.now();
     try {
       const isReasoning = this.modelProviderService.isReasoningModel(model);
       const modelRegistry = this.modelProviderService.getRegistryForModel(model, apiKey);
@@ -639,9 +730,33 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
         generateObjectOptions.maxOutputTokens = 1400;
       }
 
-      const { object } = await generateObject(generateObjectOptions) as { object: BiomedicalExtraction };
+      const { object, finishReason, usage } = (await generateObject(generateObjectOptions)) as {
+        object: BiomedicalExtraction;
+        finishReason: string;
+        usage?: { inputTokens?: number; outputTokens?: number };
+      };
+      this.performanceLoggerService.llmCall(requestId, {
+        provider: model.split(':')[0] ?? null,
+        model,
+        purpose: 'explore-recovery-extraction',
+        reasoningLevel: isReasoning ? 'high' : 'low',
+        inputTokens: usage?.inputTokens ?? null,
+        outputTokens: usage?.outputTokens ?? null,
+        toolCalls: 0,
+        finishReason,
+        durationMs: Date.now() - startedAt,
+        status: 'success',
+      });
       return object;
-    } catch {
+    } catch (error) {
+      this.performanceLoggerService.llmCall(requestId, {
+        provider: model.split(':')[0] ?? null,
+        model,
+        purpose: 'explore-recovery-extraction',
+        durationMs: Date.now() - startedAt,
+        status: 'error',
+        error: error instanceof Error ? error.message : String(error),
+      });
       return undefined;
     }
   }
