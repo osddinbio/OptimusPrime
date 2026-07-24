@@ -124,7 +124,7 @@ export function SeedResolveDialog({ open, onOpenChange, nodeTypeFilter, working,
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className='max-w-2xl'>
+      <DialogContent className='flex max-h-[85vh] max-w-2xl flex-col overflow-hidden'>
         <DialogHeader>
           <DialogTitle>Bulk Resolve Seed Nodes</DialogTitle>
           <DialogDescription>
@@ -133,31 +133,35 @@ export function SeedResolveDialog({ open, onOpenChange, nodeTypeFilter, working,
           </DialogDescription>
         </DialogHeader>
 
-        {!hasResolved ? (
-          <div className='space-y-3'>
+        <div className='min-h-0 flex-1 overflow-y-auto'>
+          {!hasResolved ? (
             <Textarea
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
               placeholder='ENSG00000142168, SOD1, ENSG00000185013, ...'
-              className='h-48 text-xs'
+              className='field-sizing-fixed h-64 max-h-64 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words text-xs'
             />
-          </div>
-        ) : (
-          <Tabs defaultValue='matched'>
-            <TabsList>
-              <TabsTrigger value='matched'>Matched ({matched.length})</TabsTrigger>
-              <TabsTrigger value='unmatched'>Not Found ({unmatched.length})</TabsTrigger>
-            </TabsList>
-            <TabsContent value='matched'>
-              <DataTable columns={matchedColumns} data={matched} filterColumnName='displayName' />
-            </TabsContent>
-            <TabsContent value='unmatched'>
-              <DataTable columns={unmatchedColumns} data={unmatched} filterColumnName='input' />
-            </TabsContent>
-          </Tabs>
-        )}
+          ) : (
+            <Tabs defaultValue='matched'>
+              <TabsList>
+                <TabsTrigger value='matched'>Matched ({matched.length})</TabsTrigger>
+                <TabsTrigger value='unmatched'>Not Found ({unmatched.length})</TabsTrigger>
+              </TabsList>
+              <TabsContent value='matched'>
+                <div className='max-h-[50vh] overflow-y-auto'>
+                  <DataTable columns={matchedColumns} data={matched} filterColumnName='displayName' />
+                </div>
+              </TabsContent>
+              <TabsContent value='unmatched'>
+                <div className='max-h-[50vh] overflow-y-auto'>
+                  <DataTable columns={unmatchedColumns} data={unmatched} filterColumnName='input' />
+                </div>
+              </TabsContent>
+            </Tabs>
+          )}
+        </div>
 
-        <DialogFooter>
+        <DialogFooter className='shrink-0'>
           {hasResolved && (
             <Button
               type='button'

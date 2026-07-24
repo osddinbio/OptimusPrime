@@ -718,34 +718,36 @@ export function OptimusGraphControls() {
 
       {(
         <>
-      <Label className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider'>Network Size</Label>
-      <div className='mt-1 grid grid-cols-3 gap-2'>
-        {(Object.keys(NETWORK_PRESETS) as NetworkPresetKey[]).map((key) => {
-          const preset = NETWORK_PRESETS[key];
-          const active = selectedPreset === key;
-          return (
-            <button
-              type='button'
-              key={key}
-              onClick={() => setSelectedPreset(key)}
-              className={`rounded-lg border px-2 py-1.5 text-left transition ${
-                active
-                  ? 'border-gray-800 bg-gray-900 text-white shadow-sm'
-                  : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50'
-              }`}
-            >
-              <div className='text-[11px] font-bold'>{preset.label}</div>
-              <div className={`text-[9px] leading-tight ${active ? 'text-gray-300' : 'text-gray-400'}`}>
-                {preset.description}
-              </div>
-            </button>
-          );
-        })}
+      <div className='space-y-2 rounded border border-gray-200 bg-white p-3 shadow-sm'>
+        <Label className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider'>Network Size</Label>
+        <div className='grid grid-cols-3 gap-2'>
+          {(Object.keys(NETWORK_PRESETS) as NetworkPresetKey[]).map((key) => {
+            const preset = NETWORK_PRESETS[key];
+            const active = selectedPreset === key;
+            return (
+              <button
+                type='button'
+                key={key}
+                onClick={() => setSelectedPreset(key)}
+                className={`min-w-0 rounded-lg border px-2 py-1.5 text-left transition ${
+                  active
+                    ? 'border-gray-800 bg-gray-900 text-white shadow-sm'
+                    : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50'
+                }`}
+              >
+                <div className='truncate text-[11px] font-bold'>{preset.label}</div>
+                <div className={`truncate text-[9px] leading-tight ${active ? 'text-gray-300' : 'text-gray-400'}`}>
+                  {preset.description}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+        <p className='text-[10px] text-gray-500 leading-tight'>
+          {activePreset.label}: radius {activePreset.radius}, max nodes {activePreset.maxNodes.toLocaleString()},
+          degree limit {activePreset.degreeLimit}.
+        </p>
       </div>
-      <p className='mt-2 text-[10px] text-gray-500 leading-tight'>
-        {activePreset.label}: radius {activePreset.radius}, max nodes {activePreset.maxNodes.toLocaleString()}, degree
-        limit {activePreset.degreeLimit}.
-      </p>
 
       <div className='mt-3 flex flex-wrap gap-2'>
         <Button
@@ -825,23 +827,25 @@ export function OptimusGraphControls() {
         </div>
 
         {stagedSeeds.length > 0 && (
-          <div className='flex flex-wrap gap-1.5'>
-            {stagedSeeds.map((seed) => (
-              <span
-                key={seed.id}
-                className='inline-flex items-center gap-1 rounded-full border border-gray-200 bg-gray-100 px-2 py-1 text-[11px] text-gray-800'
-              >
-                {seed.displayName}
-                <button
-                  type='button'
-                  className='ml-0.5 text-gray-500 hover:text-gray-800'
-                  onClick={() => removeSeedNode(seed.id)}
-                  aria-label={`Remove ${seed.displayName}`}
+          <div className='max-h-32 overflow-y-auto rounded border border-gray-100 bg-gray-50/50 p-1.5'>
+            <div className='flex flex-wrap gap-1.5'>
+              {stagedSeeds.map((seed) => (
+                <span
+                  key={seed.id}
+                  className='inline-flex max-w-full items-center gap-1 rounded-full border border-gray-200 bg-gray-100 px-2 py-1 text-[11px] text-gray-800'
                 >
-                  ×
-                </button>
-              </span>
-            ))}
+                  <span className='max-w-40 truncate'>{seed.displayName}</span>
+                  <button
+                    type='button'
+                    className='ml-0.5 shrink-0 text-gray-500 hover:text-gray-800'
+                    onClick={() => removeSeedNode(seed.id)}
+                    aria-label={`Remove ${seed.displayName}`}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
           </div>
         )}
 
@@ -922,10 +926,10 @@ export function OptimusGraphControls() {
         </ScrollArea>
       )}
 
-      <div className='mt-2 flex gap-2'>
+      <div className='mt-2 flex flex-wrap gap-2'>
         <Button
           size='sm'
-          className='flex-1'
+          className='min-w-[140px] flex-1'
           onClick={() => void handleSeedSubmit()}
           disabled={working || seedResolving || (stagedSeeds.length === 0 && seedQuery.trim().length === 0)}
         >
@@ -934,6 +938,7 @@ export function OptimusGraphControls() {
         <Button
           size='sm'
           variant='outline'
+          className='shrink-0'
           onClick={() => setBulkDialogOpen(true)}
           disabled={working}
         >
