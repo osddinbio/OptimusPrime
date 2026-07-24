@@ -588,7 +588,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           body: JSON.stringify({
             text: trimmedText,
             model,
-            apiKey: undefined,
+            apiKey: selectedModelData ? apiKeys[selectedModelData.chefSlug] || undefined : undefined,
             database,
             sessionId,
             userId,
@@ -634,7 +634,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         return null;
       }
     },
-    [database, model, selectedModelData, sessionId],
+    [database, model, selectedModelData, sessionId, apiKeys],
   );
 
   const handleSubmit = async (message: PromptInputMessage) => {
@@ -642,6 +642,14 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     const hasAttachments = Boolean(message.files?.length);
 
     if (!(hasText || hasAttachments)) return;
+
+    if (selectedModelData?.requiresApiKey && !apiKeys[selectedModelData.chefSlug]) {
+      openApiKeyDialog(model);
+      toast.error('API key required', {
+        description: `Add your ${selectedModelData.chef} API key to use ${selectedModelData.name}.`,
+      });
+      return;
+    }
 
     onChatOpen?.(true);
 
@@ -706,7 +714,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           model,
           sessionId,
           userId,
-          apiKey: undefined,
+          apiKey: selectedModelData ? apiKeys[selectedModelData.chefSlug] || undefined : undefined,
           selectedNodeContext,
           database,
           ...(planText ? { plan: planText } : {}),
