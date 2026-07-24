@@ -926,10 +926,10 @@ export function OptimusGraphControls() {
         </ScrollArea>
       )}
 
-      <div className='mt-2 flex flex-wrap gap-2'>
+      <div className='mt-2 flex flex-col gap-2'>
         <Button
           size='sm'
-          className='min-w-[140px] flex-1'
+          className='w-full'
           onClick={() => void handleSeedSubmit()}
           disabled={working || seedResolving || (stagedSeeds.length === 0 && seedQuery.trim().length === 0)}
         >
@@ -938,7 +938,7 @@ export function OptimusGraphControls() {
         <Button
           size='sm'
           variant='outline'
-          className='shrink-0'
+          className='w-full'
           onClick={() => setBulkDialogOpen(true)}
           disabled={working}
         >

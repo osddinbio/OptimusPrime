@@ -139,7 +139,8 @@ export function SeedResolveDialog({ open, onOpenChange, nodeTypeFilter, working,
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
               placeholder='ENSG00000142168, SOD1, ENSG00000185013, ...'
-              className='field-sizing-fixed h-64 max-h-64 w-full resize-none overflow-y-auto whitespace-pre-wrap break-words text-xs'
+              className='field-sizing-fixed block h-64 max-h-64 w-full resize-none overflow-x-hidden overflow-y-auto text-xs'
+              style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word' }}
             />
           ) : (
             <Tabs defaultValue='matched'>
