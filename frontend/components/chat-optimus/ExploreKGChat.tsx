@@ -79,6 +79,10 @@ const OPTIMUS_KG_MODELS = [
     id: 'nvidia:openai/gpt-oss-120b',
     name: 'GPT-OSS (120B)',
   },
+  {
+    id: 'openai:gpt-4.1-mini',
+    name: 'GPT-4.1 Mini',
+  },
 ] as const;
 
 type OptimusKgModelId = (typeof OPTIMUS_KG_MODELS)[number]['id'];
