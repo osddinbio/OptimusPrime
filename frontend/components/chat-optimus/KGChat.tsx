@@ -1030,7 +1030,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     setApiKeyInput,
     setModel,
     setModelSelectorOpen,
-  } = useLlmModelSelector();
+  } = useLlmModelSelector('nvidia:openai/gpt-oss-120b');
 
   const [sessionId, setSessionId] = React.useState(() => generateSessionId());
   const liveContext = React.useMemo(
