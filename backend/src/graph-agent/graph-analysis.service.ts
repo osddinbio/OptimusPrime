@@ -1,10 +1,23 @@
 import { Injectable, Logger } from '@nestjs/common';
 import neo4j, { type Node as Neo4jNode, type Relationship as Neo4jRelationship } from 'neo4j-driver';
+import { z } from 'zod';
 import { Neo4jService } from '@/neo4j/neo4j.service';
 import { OptimusKgService, type SerializedGraphPayload } from '@/optimuskg/optimuskg.service';
 import type { GraphEvidenceItem } from './graph-agent.types';
+import { GraphAgentLlmService } from './graph-agent-llm.service';
 import { type GraphSetOperation, scoreGraphEvidence } from './graph-reasoning.utils';
-import { compactRecord, compareCountEntriesDesc, parseStringArray, serializeGraphFromRecords, toNumber } from './graph-agent.utils';
+import {
+  compactRecord,
+  compareCountEntriesDesc,
+  extractFunctionDescription,
+  parseStringArray,
+  serializeGraphFromRecords,
+  toNumber,
+} from './graph-agent.utils';
+
+const BIOLOGICAL_INTERPRETATION_SCHEMA = z.object({
+  interpretation: z.string().trim().min(10).max(400),
+});
 
 const GRAPH_ANALYSIS_QUERY_TIMEOUT_MS = 8000;
 const DEFAULT_GRAPH_ANALYSIS_NODE_LIMIT = 2000;
@@ -96,6 +109,7 @@ export class GraphAnalysisService {
   constructor(
     private readonly neo4jService: Neo4jService,
     private readonly optimusKgService: OptimusKgService,
+    private readonly graphAgentLlmService: GraphAgentLlmService,
   ) {}
 
   async summarizeNodes(nodeIds: string[], edgeIds: string[] = []): Promise<GraphAnalysisResult> {
@@ -120,7 +134,7 @@ export class GraphAnalysisService {
       selectedNodeCount: dedupedNodeIds.length,
       selectedEdgeCount: dedupedEdgeIds.length,
     });
-    const sections = this.buildGraphSummarySections(graph, topology);
+    const sections = await this.buildGraphSummarySections(graph, topology);
 
     const items: GraphEvidenceItem[] = [
       {
@@ -213,7 +227,7 @@ export class GraphAnalysisService {
       selectedNodeCount: dedupedNodeIds.length || graph.nodes.length,
       selectedEdgeCount: dedupedEdgeIds.length || graph.edges.length,
     });
-    const sections = this.buildGraphSummarySections(graph, topology);
+    const sections = await this.buildGraphSummarySections(graph, topology);
 
     const items: GraphEvidenceItem[] = [
       {
@@ -1025,8 +1039,8 @@ export class GraphAnalysisService {
       return { items: [], warnings: ['No graph context was available for subgraph interpretation.'] };
     }
 
-    const sections = this.buildGraphSummarySections(scoped.graph, scoped.topology);
-    const theme = this.inferBiologicalInterpretation(scoped.graph, scoped.topology);
+    const sections = await this.buildGraphSummarySections(scoped.graph, scoped.topology);
+    const theme = await this.inferBiologicalInterpretation(scoped.graph, scoped.topology);
 
     return {
       items: [
@@ -1057,7 +1071,7 @@ export class GraphAnalysisService {
       return { items: [], warnings: ['No graph context was available for graph-theme analysis.'] };
     }
 
-    const theme = this.inferBiologicalInterpretation(scoped.graph, scoped.topology);
+    const theme = await this.inferBiologicalInterpretation(scoped.graph, scoped.topology);
     return {
       items: [
         {
@@ -1641,7 +1655,7 @@ export class GraphAnalysisService {
     };
   }
 
-  private buildGraphSummarySections(graph: SerializedGraphPayload, topology: GraphTopologySummary) {
+  private async buildGraphSummarySections(graph: SerializedGraphPayload, topology: GraphTopologySummary) {
     const overview =
       topology.selectedNodeCount !== topology.analyzedNodeCount || topology.selectedEdgeCount !== topology.analyzedEdgeCount
         ? `Graph Overview: The selected context contains ${topology.selectedNodeCount} node${topology.selectedNodeCount === 1 ? '' : 's'} and ${topology.selectedEdgeCount} edge${topology.selectedEdgeCount === 1 ? '' : 's'}. OptimusKG analysis loaded ${topology.analyzedNodeCount} node${topology.analyzedNodeCount === 1 ? '' : 's'} and ${topology.analyzedEdgeCount} edge${topology.analyzedEdgeCount === 1 ? '' : 's'} from that graph context.`
@@ -1659,7 +1673,7 @@ export class GraphAnalysisService {
       .slice(0, 5)
       .map((node) => `${node.label} [${node.nodeType}] degree=${node.degree}`)
       .join(', ') || 'no central nodes identified'}.`;
-    const biologicalInterpretation = `Biological Interpretation: ${this.inferBiologicalInterpretation(graph, topology)}.`;
+    const biologicalInterpretation = `Biological Interpretation: ${await this.inferBiologicalInterpretation(graph, topology)}.`;
 
     return [overview, keyEntities, graphStructure, majorRelationshipTypes, centralNodes, biologicalInterpretation];
   }
@@ -1680,7 +1694,60 @@ export class GraphAnalysisService {
       .join('; ');
   }
 
-  private inferBiologicalInterpretation(graph: SerializedGraphPayload, topology: GraphTopologySummary) {
+  /** LLM-first: grounded in the same metadata the heuristic below uses, plus per-node function
+   * descriptions the heuristic can't see. Falls back to the heuristic if the model is unavailable
+   * or returns nothing usable (generateStructuredObject never throws - it resolves undefined). */
+  private async inferBiologicalInterpretation(graph: SerializedGraphPayload, topology: GraphTopologySummary) {
+    const llmInterpretation = await this.inferBiologicalInterpretationViaLlm(graph, topology);
+    return llmInterpretation ?? this.inferBiologicalInterpretationHeuristic(graph, topology);
+  }
+
+  private async inferBiologicalInterpretationViaLlm(graph: SerializedGraphPayload, topology: GraphTopologySummary) {
+    if (!this.graphAgentLlmService.isAvailable()) {
+      return undefined;
+    }
+
+    const centralNodeContext = topology.centralNodes
+      .slice(0, 5)
+      .map((central) => {
+        const node = graph.nodes.find((candidate) => candidate.key === central.id);
+        const description = node ? this.extractNodeDescription(node) : '';
+        return `- ${central.label} [${central.nodeType}], degree ${central.degree}${description ? `: ${description}` : ''}`;
+      })
+      .join('\n');
+    const dominantRelationships =
+      topology.dominantRelationships
+        .slice(0, 5)
+        .map(({ relation, count }) => `${relation} (${count})`)
+        .join(', ') || 'none identified';
+    const nodeTypeDistribution =
+      topology.nodeTypeDistribution
+        .slice(0, 6)
+        .map(({ type, count }) => `${type} (${count})`)
+        .join(', ') || 'not available';
+
+    const result = await this.graphAgentLlmService.generateStructuredObject({
+      schema: BIOLOGICAL_INTERPRETATION_SCHEMA,
+      functionId: 'graph-agent-biological-interpretation',
+      reasoningLevel: 'low',
+      temperature: 0.2,
+      maxOutputTokens: 220,
+      system:
+        'You are a biomedical knowledge-graph analyst. Given a subgraph summary, write ONE concise sentence ' +
+        '(no preamble, no "the graph shows") describing what kind of biological module this subgraph represents. ' +
+        'Ground the sentence only in the provided node/relationship data - do not invent facts.',
+      prompt: [
+        `Graph shape: ${topology.graphShape}`,
+        `Node type distribution: ${nodeTypeDistribution}`,
+        `Dominant relationship types: ${dominantRelationships}`,
+        `Central nodes:\n${centralNodeContext || 'none identified'}`,
+      ].join('\n'),
+    });
+
+    return result?.interpretation;
+  }
+
+  private inferBiologicalInterpretationHeuristic(graph: SerializedGraphPayload, topology: GraphTopologySummary) {
     const topRelation = topology.relationshipCounts[0]?.relation ?? '';
     const topCentralNode = graph.nodes.find((node) => node.key === topology.centralNodes[0]?.id);
     const topLabel = String(topCentralNode?.attributes.label ?? topology.centralNodes[0]?.label ?? '');
@@ -1841,11 +1908,10 @@ export class GraphAnalysisService {
     }
 
     const description =
-      typeof node.attributes.description === 'string'
-        ? node.attributes.description
-        : typeof node.attributes.name === 'string'
-          ? `${node.attributes.name}`
-          : '';
+      (typeof node.attributes.description === 'string' && node.attributes.description) ||
+      extractFunctionDescription(node.attributes) ||
+      (typeof node.attributes.name === 'string' && node.attributes.name) ||
+      '';
 
     return description.trim().replace(/\s+/g, ' ').slice(0, 220);
   }

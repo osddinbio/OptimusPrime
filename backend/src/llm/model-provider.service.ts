@@ -8,6 +8,21 @@ import { createLlmProxyFetch, getLlmProxyDebugInfo, type ProxyFetch } from './pr
 
 export type ReasoningLevel = 'low' | 'high';
 
+/** Thrown when the upstream LLM provider itself is down (502/503/504), not when a call just
+ * returned a bad/unparseable response - callers use this to stop fast instead of cascading
+ * through several more doomed LLM calls before finally giving up. */
+export class LlmProviderUnavailableError extends Error {
+  constructor(
+    public readonly provider: string,
+    public readonly status: number,
+  ) {
+    super(`${provider} provider returned ${status} - upstream unavailable`);
+    this.name = 'LlmProviderUnavailableError';
+  }
+}
+
+const GATEWAY_UNAVAILABLE_STATUS_CODES = new Set([502, 503, 504]);
+
 @Injectable()
 export class ModelProviderService {
   private readonly logger = new Logger(ModelProviderService.name);
@@ -196,6 +211,10 @@ export class ModelProviderService {
             bodyPreview: preview,
           })}`,
         );
+      }
+
+      if (GATEWAY_UNAVAILABLE_STATUS_CODES.has(response.status)) {
+        throw new LlmProviderUnavailableError(provider, response.status);
       }
 
       return response;

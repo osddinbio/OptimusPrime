@@ -151,6 +151,16 @@ function parseArray(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === 'string' && item.length > 0);
 }
 
+/** Most nodes have no `description` property - their real biological text lives in `extraJson.function_descriptions`. */
+function extractFunctionDescription(props: Record<string, unknown>): string | undefined {
+  const extra = parseJsonRecord(props.extraJson);
+  const descriptions = extra?.function_descriptions;
+  if (!Array.isArray(descriptions)) {
+    return undefined;
+  }
+  return descriptions.find((value): value is string => typeof value === 'string' && value.trim().length > 0);
+}
+
 function mapNode(node: Neo4jNode, degree = 0): OptimusNodeSummary {
   const props = node.properties as Record<string, unknown>;
   return {
@@ -584,7 +594,7 @@ export class OptimusKgService implements OnModuleInit {
           displayName: String(props.displayName),
           matchedOn: parseArray(record.get('matchedOn')),
           score: toNumber(record.get('score')),
-          description: typeof props.description === 'string' ? props.description : undefined,
+          description: (typeof props.description === 'string' && props.description) || extractFunctionDescription(props),
           symbol: typeof props.symbol === 'string' ? props.symbol : undefined,
           aliases: parseArray(props.searchTerms),
           sourceIds: parseArray(props.sourceIds),
@@ -630,7 +640,7 @@ export class OptimusKgService implements OnModuleInit {
             displayName: String(props.displayName),
             matchedOn: ['fulltext'],
             score: fulltextScore,
-            description: typeof props.description === 'string' ? props.description : undefined,
+            description: (typeof props.description === 'string' && props.description) || extractFunctionDescription(props),
             symbol: typeof props.symbol === 'string' ? props.symbol : undefined,
             aliases: parseArray(props.searchTerms),
             sourceIds: parseArray(props.sourceIds),

@@ -1641,31 +1641,29 @@ export class ExploreAnswerNetworkService {
     );
   }
 
+  /**
+   * LLM-first: the model's own structured intent (from runBiomedicalAnswerGeneration) is used as-is
+   * when it said anything at all. The regex heuristic below only fills in when the LLM intent is
+   * missing/empty - it used to always get unioned in on top of a good LLM classification, which let
+   * a stray keyword match inject a focus type the model never intended.
+   */
   private mergeIntent(
     llmIntent: ExploreIntent | undefined,
     heuristicIntent: ExploreIntent,
     items: ExtractedItem[],
   ): ExploreIntent {
-    const focusNodeTypes = this.uniqueNodeTypes([
-      ...(llmIntent?.focusNodeTypes ?? []),
-      ...heuristicIntent.focusNodeTypes,
-    ]).slice(0, 6);
-    const preferredExpansionTypes = this.uniqueNodeTypes([
-      ...(llmIntent?.preferredExpansionTypes ?? []),
-      ...heuristicIntent.preferredExpansionTypes,
-      ...focusNodeTypes,
-    ]).slice(0, 8);
-    const primaryGoal =
-      llmIntent?.primaryGoal?.trim().length
-        ? llmIntent.primaryGoal.trim()
-        : heuristicIntent.primaryGoal;
+    const hasLlmIntent = Boolean(llmIntent && (llmIntent.focusNodeTypes.length > 0 || llmIntent.primaryGoal?.trim().length));
+    const base = hasLlmIntent ? llmIntent! : heuristicIntent;
+
+    const focusNodeTypes = this.uniqueNodeTypes(base.focusNodeTypes).slice(0, 6);
+    const preferredExpansionTypes = this.uniqueNodeTypes([...base.preferredExpansionTypes, ...focusNodeTypes]).slice(0, 8);
 
     if (preferredExpansionTypes.length === 0 && items.some((item) => item.suggestedNodeType === 'Disease')) {
       preferredExpansionTypes.push('Disease');
     }
 
     return {
-      primaryGoal,
+      primaryGoal: base.primaryGoal,
       focusNodeTypes,
       preferredExpansionTypes,
     };

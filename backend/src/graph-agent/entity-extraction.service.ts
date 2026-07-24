@@ -181,25 +181,27 @@ export class EntityExtractionService {
     const baseConcepts = this.extractConcepts(query, baseMentions);
     const selectionReferences = this.extractSelectionReferences(query);
     const operatorSignals = this.extractOperatorSignals(query);
-    const llmRefinement =
-      this.shouldUseLlmRefinement(query, params.queryRoute, params.decomposition) &&
-      this.graphAgentLlmService.isAvailable()
-        ? await this.graphAgentLlmService.generateStructuredObject({
-            schema: HYBRID_EXTRACTION_SCHEMA,
-            model: params.model,
-            reasoningLevel: 'low',
-            functionId: 'graph-agent-entity-extraction',
-            temperature: 0,
-            maxOutputTokens: 700,
-            system: GRAPH_AGENT_EXTRACTION_REFINEMENT_SYSTEM_PROMPT,
-            prompt: [
-              `Query: ${query}`,
-              `Existing deterministic mentions: ${baseMentions.map((mention) => mention.text).join(', ') || 'none'}`,
-              `Existing deterministic concepts: ${baseConcepts.map((concept) => concept.text).join(', ') || 'none'}`,
-              `Existing decomposition summary: ${params.decomposition?.summary ?? 'none'}`,
-            ].join('\n'),
-          })
-        : undefined;
+    // LLM-first: always attempt refinement (generateStructuredObject resolves undefined on any
+    // failure/unavailability, never throws). The deterministic regex pass above still always runs
+    // too and gets merged in below - not as a competing decision, but as a recall safety net so an
+    // LLM miss on this free/open-source model can't silently drop an entity the regex did catch.
+    const llmRefinement = this.graphAgentLlmService.isAvailable()
+      ? await this.graphAgentLlmService.generateStructuredObject({
+          schema: HYBRID_EXTRACTION_SCHEMA,
+          model: params.model,
+          reasoningLevel: 'low',
+          functionId: 'graph-agent-entity-extraction',
+          temperature: 0,
+          maxOutputTokens: 700,
+          system: GRAPH_AGENT_EXTRACTION_REFINEMENT_SYSTEM_PROMPT,
+          prompt: [
+            `Query: ${query}`,
+            `Existing deterministic mentions: ${baseMentions.map((mention) => mention.text).join(', ') || 'none'}`,
+            `Existing deterministic concepts: ${baseConcepts.map((concept) => concept.text).join(', ') || 'none'}`,
+            `Existing decomposition summary: ${params.decomposition?.summary ?? 'none'}`,
+          ].join('\n'),
+        })
+      : undefined;
     const mentions = this.mergeMentions(
       baseMentions,
       (llmRefinement?.mentions ?? [])
@@ -516,27 +518,6 @@ export class EntityExtractionService {
     }
 
     return [...signals];
-  }
-
-  private shouldUseLlmRefinement(
-    query: string,
-    queryRoute: QueryRoute | undefined,
-    decomposition: QueryDecomposition | undefined,
-  ) {
-    const normalized = query.trim().toLowerCase();
-    const tokens = normalized.split(/\s+/).filter((token) => token.length > 0);
-    const hasConstraintSignal =
-      /\bfda-approved\b|\bapproved\b|\bshared\b|\bcommon\b|\bmost affected\b|\bthrough which\b|\bcompare\b/i.test(
-        query,
-      );
-
-    return (
-      Boolean(decomposition) ||
-      tokens.length >= 10 ||
-      hasConstraintSignal ||
-      queryRoute?.category === 'MIXED_QUERY' ||
-      queryRoute?.category === 'GRAPH_DISCOVERY_QUERY'
-    );
   }
 
   private toMention(query: string, text: string, typeHints: string[]) {

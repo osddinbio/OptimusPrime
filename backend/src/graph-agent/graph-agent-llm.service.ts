@@ -1,17 +1,32 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { generateObject } from 'ai';
 import type { ModelId } from '@/llm/model.constants';
-import { ModelProviderService, type ReasoningLevel } from '@/llm/model-provider.service';
+import { LlmProviderUnavailableError, ModelProviderService, type ReasoningLevel } from '@/llm/model-provider.service';
 import type { ZodType } from 'zod';
+
+const LLM_CALL_TIMEOUT_MS = 10_000;
+// Once the provider has confirmed-failed once (a 504, or one of these calls timing out), skip
+// attempting the LLM entirely for a while rather than paying another timeout on every subsequent
+// stage/request - the deterministic fallback each caller already has takes over immediately instead.
+const CIRCUIT_BREAKER_COOLDOWN_MS = 30_000;
 
 @Injectable()
 export class GraphAgentLlmService {
   private readonly logger = new Logger(GraphAgentLlmService.name);
+  private lastProviderFailureAt: number | null = null;
 
   constructor(private readonly modelProviderService: ModelProviderService) {}
 
   isAvailable() {
     return this.modelProviderService.isAvailable();
+  }
+
+  private circuitBreakerOpen() {
+    return this.lastProviderFailureAt !== null && Date.now() - this.lastProviderFailureAt < CIRCUIT_BREAKER_COOLDOWN_MS;
+  }
+
+  private isTimeoutError(error: unknown): boolean {
+    return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
   }
 
   async generateStructuredObject<T>(params: {
@@ -26,6 +41,10 @@ export class GraphAgentLlmService {
   }): Promise<T | undefined> {
     const modelRegistry = this.modelProviderService.getRegistry();
     if (!modelRegistry) {
+      return undefined;
+    }
+
+    if (this.circuitBreakerOpen()) {
       return undefined;
     }
 
@@ -47,6 +66,7 @@ export class GraphAgentLlmService {
         prompt: params.prompt,
         temperature: params.temperature ?? 0.1,
         maxOutputTokens: params.maxOutputTokens ?? 900,
+        abortSignal: AbortSignal.timeout(LLM_CALL_TIMEOUT_MS),
         experimental_telemetry: {
           isEnabled: true,
           functionId: params.functionId,
@@ -54,7 +74,22 @@ export class GraphAgentLlmService {
       });
 
       return object;
-    } catch {
+    } catch (error) {
+      // A confirmed provider-down error (502/503/504) propagates and is caught once at the top of
+      // the pipeline, which stops the whole request with a clear message - every other LLM call in
+      // this request would fail the same way, so there's no point grinding through them.
+      if (error instanceof LlmProviderUnavailableError) {
+        this.lastProviderFailureAt = Date.now();
+        throw error;
+      }
+      // A timeout is softer than a confirmed outage - it might be one slow call, not a dead
+      // provider - so this stage alone falls back to its deterministic path instead of stopping
+      // the request, but it still opens the circuit breaker so repeated timeouts stop compounding.
+      if (this.isTimeoutError(error)) {
+        this.lastProviderFailureAt = Date.now();
+        this.logger.warn(`[OptimusKGAgent] llm.call timeout ${JSON.stringify({ functionId: params.functionId, timeoutMs: LLM_CALL_TIMEOUT_MS })}`);
+        return undefined;
+      }
       return undefined;
     }
   }

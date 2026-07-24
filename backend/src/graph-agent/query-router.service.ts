@@ -37,8 +37,6 @@ const GRAPH_REFERENCE_PATTERNS = [
   /\bthe graph\b/i,
   /\bthe network\b/i,
   /\bthis subgraph\b/i,
-  /\bthose\b/i,
-  /\bthem\b/i,
 ];
 
 const GRAPH_OPERATION_PATTERNS = [
@@ -84,7 +82,11 @@ const SELECTION_SUBJECT_PATTERNS = [
 
 const ENTITY_SIGNAL_PATTERNS = [
   /\b[A-Z0-9-]{2,12}\b/,
-  /\b[A-Za-z0-9'-]+(?:\s+[A-Za-z0-9'-]+){0,4}\s+(?:disease|syndrome|disorder|dementia|cancer|phenotype|guideline|pathway)\b/i,
+  /\b[A-Za-z0-9'-]+(?:\s+[A-Za-z0-9'-]+){0,4}\s+(?:disease|syndrome|disorder|dementia|cancer|phenotype|guideline|pathway|mellitus|insipidus)\b/i,
+  // Common medical-name suffixes that stand as a disease name on their own (bronchitis, melanoma,
+  // leukemia, osteoporosis, neuropathy, neuralgia...) - the multi-word phrase pattern above requires
+  // a preceding descriptive word, which these don't need.
+  /\b[A-Za-z]{4,}(?:itis|oma|emia|osis|pathy|algia)\b/i,
   /\bamyloid beta\b/i,
 ];
 
@@ -117,10 +119,58 @@ const GRAPH_ANALYSIS_PATTERNS = [
   /\bexposures?\b/i,
 ];
 
-const ROUTE_SUBJECT_SCHEMA = z.object({
-  subject: z.enum(['graph', 'entity', 'mixed']),
-  shouldBypassEntityResolution: z.boolean(),
+const QUERY_ROUTE_INTENT_VALUES = [
+  'graph-discovery',
+  'graph-summary',
+  'schema-analysis',
+  'graph-relationship-analysis',
+  'ontology-analysis',
+  'enrichment-analysis',
+  'network-statistics',
+  'community-detection',
+  'exposure-analysis',
+  'drug-discovery',
+  'graph-explanation',
+  'graph-comparison',
+  'graph-commonality',
+  'graph-connections',
+  'relationship-analysis',
+  'path-search',
+  'entity-search',
+  'drug-search',
+  'drug-indications',
+  'pathway-search',
+  'guideline-search',
+  'graph-expansion',
+  'neighborhood',
+  'comparison',
+  'network-summary',
+  'guarded-cypher',
+  'resolve-explicit-mentions',
+  'unknown',
+] as const satisfies readonly QueryRouteIntent[];
+
+const FULL_ROUTE_SCHEMA = z.object({
+  category: z.enum(['GRAPH_DISCOVERY_QUERY', 'ENTITY_QUERY', 'GRAPH_QUERY', 'MIXED_QUERY', 'UNKNOWN']),
+  intent: z.enum(QUERY_ROUTE_INTENT_VALUES),
+  requiresEntityExtraction: z.boolean(),
+  requiresEntityResolution: z.boolean(),
+  requiresGraphContext: z.boolean(),
+  preferredExecutor: z.enum(['graph_analysis', 'retrieval', 'mixed']),
 });
+
+const FULL_ROUTE_SYSTEM_PROMPT = `You are the query router for a biomedical knowledge-graph chat agent. Classify the user's query into a route.
+
+category:
+- GRAPH_QUERY: the query is about the graph/network already visible or selected in the UI (summarize, analyze, list node types, find hubs, community detection, relationship patterns) - no new entity lookup needed.
+- ENTITY_QUERY: the query mainly needs resolving a biomedical entity (gene/disease/drug/pathway/...) not already grounded in the current graph.
+- MIXED_QUERY: needs both - resolving an entity AND relating it to the current graph context.
+- GRAPH_DISCOVERY_QUERY: there is no active graph context at all (nothing selected/visible) and the query wants to build a graph from scratch around some entity or topic.
+- UNKNOWN: ambiguous, use best judgment for the rest of the fields.
+
+preferredExecutor: graph_analysis (pure graph-context queries), retrieval (pure entity/relationship lookups), or mixed (both).
+
+requiresEntityExtraction/requiresEntityResolution: true if the query names or implies a specific biomedical entity that needs to be found/resolved. requiresGraphContext: true if the answer depends on the currently visible/selected graph.`;
 
 @Injectable()
 export class QueryRouterService {
@@ -134,27 +184,49 @@ export class QueryRouterService {
     model?: ModelId;
   }): Promise<QueryRoute> {
     const deterministic = this.routeDeterministic(params);
-    const hasGraphContext =
-      deterministic.signals.hasSelectionContext ||
-      params.networkContext?.totalNodes !== undefined && params.networkContext.totalNodes > 0 ||
-      (params.networkContext?.visibleNodeIds?.length ?? 0) > 0;
 
-    if (!this.shouldUseLlmRefinement(params.query, deterministic, hasGraphContext) || !this.graphAgentLlmService.isAvailable()) {
+    // Cypher detection stays a hard deterministic gate rather than an LLM judgment call: routing
+    // literal Cypher syntax to the guarded-cypher path needs to be reliable, not probabilistic.
+    if (deterministic.category === 'CYPHER_QUERY') {
       return deterministic;
     }
 
-    const refined = await this.graphAgentLlmService.generateStructuredObject({
-      schema: ROUTE_SUBJECT_SCHEMA,
+    // LLM-first for everything else: always attempt full route classification (generateStructuredObject
+    // resolves undefined on any failure/unavailability, never throws), fall back to the deterministic
+    // regex router below only if the model is unavailable or returns nothing usable.
+    const hasGraphContext =
+      deterministic.signals.hasSelectionContext ||
+      (params.networkContext?.totalNodes !== undefined && params.networkContext.totalNodes > 0) ||
+      (params.networkContext?.visibleNodeIds?.length ?? 0) > 0;
+
+    const llmRoute = this.graphAgentLlmService.isAvailable()
+      ? await this.classifyRouteViaLlm(params, deterministic, hasGraphContext)
+      : undefined;
+
+    return llmRoute ?? deterministic;
+  }
+
+  private async classifyRouteViaLlm(
+    params: {
+      query: string;
+      selectedNodeContext?: GraphSelectionNodeContext[];
+      networkContext?: GraphNetworkContext;
+      model?: ModelId;
+    },
+    deterministic: QueryRoute,
+    hasGraphContext: boolean,
+  ): Promise<QueryRoute | undefined> {
+    const result = await this.graphAgentLlmService.generateStructuredObject({
+      schema: FULL_ROUTE_SCHEMA,
       model: params.model,
       reasoningLevel: 'low',
       functionId: 'graph-agent-query-routing',
       temperature: 0,
-      maxOutputTokens: 180,
-      system:
-        'Classify whether the user is primarily asking about the current graph context, an external entity lookup, or both. Return graph when the query is about listing, counting, summarizing, or analyzing what is already in the current graph or visible network. Return entity when the query mainly needs resolving a biomedical entity not already grounded in the current graph. Return mixed only when both are necessary.',
+      maxOutputTokens: 250,
+      system: FULL_ROUTE_SYSTEM_PROMPT,
       prompt: [
         `Query: ${params.query}`,
-        `Deterministic route: ${deterministic.category} / ${deterministic.intent}`,
+        `Deterministic route guess: ${deterministic.category} / ${deterministic.intent} / ${deterministic.preferredExecutor}`,
         `Has graph context: ${hasGraphContext}`,
         `Selected node count: ${params.selectedNodeContext?.length ?? 0}`,
         `Visible node count: ${params.networkContext?.totalNodes ?? 0}`,
@@ -162,49 +234,21 @@ export class QueryRouterService {
       ].join('\n'),
     });
 
-    if (!refined) {
-      return deterministic;
+    if (!result) {
+      return undefined;
     }
 
-    if (refined.subject === 'graph' && refined.shouldBypassEntityResolution && hasGraphContext) {
-      return {
-        ...deterministic,
-        category: 'GRAPH_QUERY',
-        requiresEntityExtraction: false,
-        requiresEntityResolution: false,
-        requiresGraphContext: true,
-        preferredExecutor: 'graph_analysis',
-        reasons: [...deterministic.reasons, 'llm-refined-graph-subject'],
-        llmAssisted: true,
-      };
-    }
-
-    if (refined.subject === 'mixed' && hasGraphContext) {
-      return {
-        ...deterministic,
-        category: 'MIXED_QUERY',
-        requiresEntityExtraction: true,
-        requiresEntityResolution: true,
-        requiresGraphContext: true,
-        preferredExecutor: 'mixed',
-        reasons: [...deterministic.reasons, 'llm-refined-mixed-subject'],
-        llmAssisted: true,
-      };
-    }
-
-    if (refined.subject === 'entity' && deterministic.category === 'UNKNOWN') {
-      return {
-        ...deterministic,
-        category: 'ENTITY_QUERY',
-        requiresEntityExtraction: true,
-        requiresEntityResolution: true,
-        preferredExecutor: 'retrieval',
-        reasons: [...deterministic.reasons, 'llm-refined-entity-subject'],
-        llmAssisted: true,
-      };
-    }
-
-    return deterministic;
+    return {
+      category: result.category,
+      intent: result.intent,
+      requiresEntityExtraction: result.requiresEntityExtraction,
+      requiresEntityResolution: result.requiresEntityResolution,
+      requiresGraphContext: result.requiresGraphContext,
+      preferredExecutor: result.preferredExecutor,
+      reasons: [...deterministic.reasons, 'llm-full-route-classification'],
+      llmAssisted: true,
+      signals: deterministic.signals,
+    };
   }
 
   private routeDeterministic(params: {
@@ -398,22 +442,6 @@ export class QueryRouterService {
       hasSelectionContext,
       hasDiscoveryTrigger: false,
     });
-  }
-
-  private shouldUseLlmRefinement(query: string, route: QueryRoute, hasGraphContext: boolean) {
-    if (!hasGraphContext || route.category === 'CYPHER_QUERY' || route.category === 'GRAPH_DISCOVERY_QUERY') {
-      return false;
-    }
-
-    if (route.category === 'UNKNOWN') {
-      return true;
-    }
-
-    if (route.category === 'ENTITY_QUERY' || route.category === 'MIXED_QUERY') {
-      return /\b(list|show|which|what|count|how many|summari[sz]e|analy[sz]e|describe)\b/i.test(query);
-    }
-
-    return false;
   }
 
   private inferIntent(

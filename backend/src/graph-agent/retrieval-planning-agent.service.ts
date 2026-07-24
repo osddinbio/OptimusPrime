@@ -1032,6 +1032,32 @@ export class RetrievalPlanningAgentService {
       ];
     }
 
+    // The operation expects a specific entity (drug-search, pathway-search, disease-genes...) but
+    // nothing got resolved - a bare neighborhood/DWPC step with no anchor is guaranteed to return
+    // nothing. Search by whatever text is available (a mention, a concept, or the raw query as a
+    // last resort) instead of silently retrieving an empty graph. This is a safety net independent
+    // of upstream routing/extraction bugs - it protects the next misclassification too.
+    if (!primary && intent.requestedEntityTypes.length > 0) {
+      const searchText = extractedQuery.mentions[0]?.text || extractedQuery.concepts[0]?.text || query;
+      if (searchText.trim().length > 0) {
+        return [
+          this.createStep({
+            prefix: 'fallback-candidate-search',
+            intent: 'concept-discovery',
+            operation: 'find-candidate-entities',
+            executor: 'retrieval-operations',
+            tool: 'findCandidateEntities',
+            description: `Search the graph for entities matching "${searchText}" since no specific anchor was resolved.`,
+            params: {
+              query: searchText,
+              nodeTypes: intent.requestedEntityTypes,
+              limit: 8,
+            },
+          }),
+        ];
+      }
+    }
+
     return [
       this.createStep({
         prefix: 'neighborhood',

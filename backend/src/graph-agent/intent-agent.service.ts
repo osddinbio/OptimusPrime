@@ -110,15 +110,8 @@ export class IntentAgentService {
       ...(params.decomposition?.outputs ?? []),
     ];
 
-    if (!this.shouldUseLlm(params.query, params.queryRoute, params.extractedQuery, params.decomposition)) {
-      return {
-        ...deterministic,
-        constraints: this.deduplicateValues(constraints),
-        requestedOutputs: this.deduplicateValues(requestedOutputs),
-        llmAssisted: false,
-      };
-    }
-
+    // LLM-first: always try the model (generateStructuredObject resolves undefined on any
+    // failure/unavailability, never throws), fall back to the deterministic classification below.
     const llmClassification = await this.graphAgentLlmService.generateStructuredObject({
       schema: HYBRID_INTENT_SCHEMA,
       model: params.model,
@@ -493,36 +486,6 @@ export class IntentAgentService {
       allowContextFallback: true,
       radius,
     };
-  }
-
-  private shouldUseLlm(
-    query: string,
-    queryRoute: QueryRoute,
-    extractedQuery: ExtractedQuery | undefined,
-    decomposition: QueryDecomposition | undefined,
-  ) {
-    const normalized = query.trim().toLowerCase();
-    const tokens = normalized.split(/\s+/).filter((token) => token.length > 0);
-    const hasConstraintSignal =
-      (extractedQuery?.constraints.length ?? 0) > 0 ||
-      (decomposition?.constraints.length ?? 0) > 0 ||
-      /\bfda-approved\b|\bapproved\b|\bshared\b|\bcommon\b|\bmost affected\b|\bthrough which\b/i.test(
-        query,
-      );
-    const hasMultiStepSignal =
-      Boolean(decomposition?.requiresMultiHop) ||
-      (decomposition?.tasks.length ?? 0) >= 3 ||
-      /\btarget\b.*\bpathway\b|\bproteins?\b.*\bdrugs?\b|\bcompare\b.*\bshared\b|\bidentify\b.*\bshow\b/i.test(
-        query,
-      );
-
-    return (
-      tokens.length >= 10 ||
-      hasConstraintSignal ||
-      hasMultiStepSignal ||
-      queryRoute.category === 'MIXED_QUERY' ||
-      queryRoute.category === 'GRAPH_DISCOVERY_QUERY'
-    );
   }
 
   private deduplicateValues(values: string[]) {

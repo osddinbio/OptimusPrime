@@ -42,6 +42,7 @@ import { GraphValidationService } from './graph-validation.service';
 import { FollowUpSuggestionService } from './follow-up-suggestion.service';
 import { TestPipelineLoggerService } from './test-pipeline-logger.service';
 import { PerformanceLoggerService } from '@/logging/performance-logger.service';
+import { LlmProviderUnavailableError } from '@/llm/model-provider.service';
 
 const MAX_REPLAN_ATTEMPTS = 2;
 
@@ -1304,6 +1305,11 @@ export class GraphAgentService {
         );
       },
       onError: (error) => {
+        if (error instanceof LlmProviderUnavailableError) {
+          this.performanceLoggerService.requestEnd(requestId, { status: 'error', model: requestedModel });
+          this.logAgentEvent('request.provider-unavailable', { provider: error.provider, status: error.status });
+          return 'NVIDIA Servers are Busy at the moment. Please try again shortly.';
+        }
         return error instanceof Error ? error.message : 'Graph-agent request failed';
       },
     });

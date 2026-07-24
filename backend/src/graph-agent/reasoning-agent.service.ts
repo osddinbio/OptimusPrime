@@ -71,6 +71,10 @@ export class ReasoningAgentService {
       temperature: 0.1,
       topP: 0.9,
       maxOutputTokens: 1200,
+      // Generous bound (this streams the final answer, unlike the quick structured-object calls
+      // elsewhere) but still bounded - a degraded provider hanging here used to mean minutes of
+      // silence before the existing onError fallback (createFallbackAnswer) ever kicked in.
+      abortSignal: AbortSignal.timeout(45_000),
       experimental_telemetry: {
         isEnabled: true,
         functionId: 'graph-agent-reasoning-agent',
@@ -186,16 +190,47 @@ export class ReasoningAgentService {
     ].join(' | ');
   }
 
+  /** string/number/boolean, or an array of them joined - the two shapes worth putting in a prompt line. */
+  private flattenMetadataValue(value: unknown): string | undefined {
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      return String(value);
+    }
+    if (Array.isArray(value)) {
+      const primitives = value.filter(
+        (entry): entry is string | number | boolean =>
+          typeof entry === 'string' || typeof entry === 'number' || typeof entry === 'boolean',
+      );
+      return primitives.length > 0 ? primitives.slice(0, 5).map(String).join(', ') : undefined;
+    }
+    return undefined;
+  }
+
   private serializeMetadata(metadata: Record<string, unknown> | undefined) {
     if (!metadata) {
       return '';
     }
 
-    return Object.entries(metadata)
-      .filter(([, value]) => typeof value === 'string' || typeof value === 'number' || Array.isArray(value))
-      .slice(0, 6)
-      .map(([key, value]) => `${key}=${Array.isArray(value) ? value.slice(0, 5).join(', ') : String(value)}`)
-      .join('; ');
+    const entries: string[] = [];
+    for (const [key, value] of Object.entries(metadata)) {
+      const flat = this.flattenMetadataValue(value);
+      if (flat !== undefined) {
+        entries.push(`${key}=${flat}`);
+        continue;
+      }
+      // One level of flattening for nested blobs (e.g. edge `details.evidence_score`,
+      // node `extra.function_descriptions`) - otherwise this data is silently dropped
+      // right before the LLM prompt even though every upstream step already carries it.
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        for (const [nestedKey, nestedValue] of Object.entries(value as Record<string, unknown>)) {
+          const nestedFlat = this.flattenMetadataValue(nestedValue);
+          if (nestedFlat !== undefined) {
+            entries.push(`${key}.${nestedKey}=${nestedFlat}`);
+          }
+        }
+      }
+    }
+
+    return entries.slice(0, 10).join('; ');
   }
 
   private serializeGraphValidation(graphValidation: GraphValidationSummary | undefined) {

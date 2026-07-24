@@ -139,6 +139,23 @@ export function compareCountEntriesDesc([labelA, countA]: [string, number], [lab
   return countB - countA || labelA.localeCompare(labelB);
 }
 
+/**
+ * The richest per-node biological text (e.g. UniProt/OpenTargets function summaries) lives in the
+ * raw `extra` JSON blob, not the flat properties most callers read - surface it in one shared place
+ * so every consumer (evidence summaries, graph-analysis narration, LLM prompts) can use it.
+ */
+export function extractFunctionDescription(properties: Record<string, unknown>): string {
+  const extra = properties.extra;
+  if (!extra || typeof extra !== 'object') {
+    return '';
+  }
+  const descriptions = (extra as Record<string, unknown>).function_descriptions;
+  if (!Array.isArray(descriptions)) {
+    return '';
+  }
+  return descriptions.find((value): value is string => typeof value === 'string' && value.trim().length > 0) ?? '';
+}
+
 export function normalizeNodeType(value: string) {
   return value.trim().toLowerCase();
 }

@@ -5,6 +5,7 @@ import type { GraphEvidenceItem, RetrievalPlanStep, ResolvedEntity } from './gra
 import {
   compactRecord,
   compareCountEntriesDesc,
+  extractFunctionDescription,
   parseJsonRecord,
   parseStringArray,
   serializeGraphFromRecords,
@@ -751,11 +752,19 @@ export class RetrievalOperationsService {
         const aliases = parseStringArray(node.properties.searchTerms).slice(0, 5);
         const sourceIds = parseStringArray(node.properties.sourceIds).slice(0, 5);
         const sourceNames = parseStringArray(node.properties.sourceNames).slice(0, 5);
+        const functionDescription = extractFunctionDescription(node.properties);
+        const symbol = typeof node.properties.symbol === 'string' ? node.properties.symbol : undefined;
+        const ontologyCategory =
+          typeof node.properties.ontologyCategory === 'string' ? node.properties.ontologyCategory : undefined;
         const description =
-          typeof node.properties.description === 'string'
+          functionDescription ||
+          (typeof node.properties.description === 'string'
             ? node.properties.description
-            : `${node.displayName} is represented in OptimusKG as a ${node.typeName} node.`;
+            : `${node.displayName} is represented in OptimusKG as a ${node.typeName} node.`);
         const summaryParts = [description];
+        if (symbol && symbol !== node.displayName) {
+          summaryParts.push(`Symbol: ${symbol}.`);
+        }
         if (aliases.length > 0) {
           summaryParts.push(`Aliases: ${aliases.join(', ')}.`);
         }
@@ -774,10 +783,13 @@ export class RetrievalOperationsService {
           metadata: compactRecord({
             typeCode: node.typeCode,
             typeName: node.typeName,
+            ontologyCategory,
             degree: node.degree,
+            symbol,
             aliases,
             sourceIds,
             sourceNames,
+            functionDescription: functionDescription || undefined,
           }),
         });
       } catch {
@@ -1432,7 +1444,13 @@ export class RetrievalOperationsService {
       parts.push(`Sources: ${provenance.slice(0, 5).join(', ')}.`);
     }
     if (relationDetails) {
-      const detailEntries = Object.entries(relationDetails)
+      const { evidence_score, evidence_count, ...rest } = relationDetails;
+      if (typeof evidence_score === 'number' || typeof evidence_count === 'number') {
+        const scoreText = typeof evidence_score === 'number' ? `score ${evidence_score.toFixed(3)}` : undefined;
+        const countText = typeof evidence_count === 'number' ? `${evidence_count} supporting record${evidence_count === 1 ? '' : 's'}` : undefined;
+        parts.push(`Evidence: ${[scoreText, countText].filter(Boolean).join(', ')}.`);
+      }
+      const detailEntries = Object.entries(rest)
         .filter(([, value]) => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
         .slice(0, 3)
         .map(([key, value]) => `${key}: ${String(value)}`);
