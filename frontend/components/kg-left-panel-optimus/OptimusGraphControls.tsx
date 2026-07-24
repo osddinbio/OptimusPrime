@@ -23,6 +23,7 @@ import {
   fetchOptimusSubgraph,
   fetchRandomOptimusNode,
   highlightOptimusPath,
+  resolveOptimusNodesBulk,
   searchOptimusNodes,
   type OptimusGraphStats,
   type OptimusSearchResult,
@@ -58,19 +59,13 @@ const NETWORK_PRESETS: Record<
     label: 'Vast',
     description: 'Large exploratory network',
     radius: 3,
-    maxNodes: 1500,
-    degreeLimit: 24,
+    maxNodes: Number.MAX_SAFE_INTEGER,
+    degreeLimit: Number.MAX_SAFE_INTEGER,
   },
 };
 
-function presetForSeedCount(count: number): NetworkPresetKey {
-  if (count <= 25) {
-    return 'vast';
-  }
-  if (count <= 50) {
-    return 'expanded';
-  }
-  return 'base';
+function presetForSeedCount(_count: number): NetworkPresetKey {
+  return 'vast';
 }
 
 export function OptimusGraphControls() {
@@ -414,25 +409,25 @@ export function OptimusGraphControls() {
   async function resolveSeedTokens(tokens: string[]): Promise<OptimusSearchResult[]> {
     const uniqueTokens = Array.from(new Set(tokens.map((token) => token.trim()).filter(Boolean)));
 
-    return Promise.all(
-      uniqueTokens.map(async (token) => {
-        try {
-          const results = await searchOptimusNodes(token, 1, seedTypeFilter ? [seedTypeFilter] : []);
-          if (results.length > 0) {
-            return results[0];
-          }
-        } catch (error) {
-          console.error(error);
-        }
+    let results: Array<{ query: string; match: OptimusSearchResult | null }> = [];
+    try {
+      results = await resolveOptimusNodesBulk(uniqueTokens, seedTypeFilter ? [seedTypeFilter] : []);
+    } catch (error) {
+      console.error(error);
+    }
 
-        return {
+    const matchByToken = new Map(results.map((result) => [result.query, result.match]));
+
+    return uniqueTokens.map(
+      (token) =>
+        matchByToken.get(token) ??
+        ({
           id: token,
           typeCode: seedTypeFilter || '',
           typeName: seedTypeFilter || 'Unknown',
           displayName: token,
           matchedOn: [],
-        } satisfies OptimusSearchResult;
-      }),
+        } satisfies OptimusSearchResult),
     );
   }
 

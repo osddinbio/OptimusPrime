@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Neo4jService } from '@/neo4j/neo4j.service';
 import { RedisService } from '@/redis/redis.service';
 import neo4j, { type Node as Neo4jNode, type Relationship as Neo4jRelationship } from 'neo4j-driver';
+import { SessionMode } from 'neo4j-driver';
 
 export interface OptimusNodeSummary {
   id: string;
@@ -80,9 +81,8 @@ export interface OptimusGraphStats {
 
 const FULLTEXT_INDEX = 'entitySearch';
 const MAX_SUBGRAPH_RADIUS = 3;
-const MAX_EXPANSION_SEED_COUNT = 5;
-const DEFAULT_SUBGRAPH_HARD_LIMIT = 1500;
-const DEFAULT_DEGREE_LIMIT = 24;
+const DEFAULT_SUBGRAPH_HARD_LIMIT = Number.MAX_SAFE_INTEGER;
+const DEFAULT_DEGREE_LIMIT = Number.MAX_SAFE_INTEGER;
 const FRONTIER_BATCH_LIMIT = 150;
 const CACHE_TTL_STATS_SECONDS = 300;
 const CACHE_TTL_RANDOM_SECONDS = 60;
@@ -245,12 +245,22 @@ export class OptimusKgService implements OnModuleInit {
   }
 
   private async ensureIndexes() {
-    const session = this.getSession();
+    const session = this.getSession('WRITE');
 
     try {
       await session.run('CREATE INDEX entity_id_index IF NOT EXISTS FOR (n:Entity) ON (n.id)');
     } catch (error) {
       this.logger.warn('Failed to ensure Entity.id index exists');
+      this.logger.warn(error);
+    }
+
+    try {
+      await session.run(
+        `CREATE FULLTEXT INDEX ${FULLTEXT_INDEX} IF NOT EXISTS
+         FOR (n:Entity) ON EACH [n.displayName, n.name, n.symbol, n.searchTerms, n.sourceIds, n.sourceNames, n.searchText]`,
+      );
+    } catch (error) {
+      this.logger.warn(`Failed to ensure ${FULLTEXT_INDEX} fulltext index exists`);
       this.logger.warn(error);
     } finally {
       await this.releaseSession(session);
@@ -296,8 +306,8 @@ export class OptimusKgService implements OnModuleInit {
     return 'code' in error && String(error.code) === 'Neo.ClientError.Transaction.TransactionTimedOutClientConfiguration';
   }
 
-  private getSession() {
-    return this.neo4jService.getSession('READ', this.database);
+  private getSession(mode: SessionMode = 'READ') {
+    return this.neo4jService.getSession(mode, this.database);
   }
 
   private async releaseSession(session: ReturnType<Neo4jService['getSession']>) {
@@ -399,9 +409,10 @@ export class OptimusKgService implements OnModuleInit {
         `
           MATCH (n:Entity)
           WHERE size($nodeTypes) = 0 OR n.typeName IN $nodeTypes OR n.typeCode IN $nodeTypes
-          WITH n, COUNT { (n)--() } AS degree, rand() AS sortKey
+          WITH n, rand() AS sortKey
           ORDER BY sortKey
           LIMIT 1
+          WITH n, COUNT { (n)--() } AS degree
           RETURN n, degree
         `,
         { nodeTypes },
@@ -702,43 +713,78 @@ export class OptimusKgService implements OnModuleInit {
       }
     }
 
+    const cacheKey = this.cacheKey('bulk-resolve', {
+      queries: [...lowerToOriginal.keys()].sort(),
+      nodeTypes,
+    });
+    const cached = await this.getCachedValue<Array<{ query: string; match: OptimusSearchResult | null }>>(cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
+
     const session = this.getSession();
 
     try {
-      const result = await session.run(
+      const matchByLowerQuery = new Map<string, Neo4jNode>();
+
+      // Phase 1: exact id lookup - hits entity_id_index directly instead of a full label scan.
+      const exactResult = await session.run(
         `
           UNWIND $queries AS query
-          OPTIONAL MATCH (n:Entity)
-          WHERE (size($nodeTypes) = 0 OR n.typeName IN $nodeTypes OR n.typeCode IN $nodeTypes)
-            AND (
-              toLower(coalesce(n.id, '')) = query
-              OR toLower(coalesce(n.displayName, '')) = query
-              OR toLower(coalesce(n.name, '')) = query
-              OR toLower(coalesce(n.symbol, '')) = query
-              OR query IN [t IN coalesce(n.searchTerms, []) | toLower(t)]
-              OR query IN [t IN coalesce(n.sourceIds, []) | toLower(t)]
-            )
-          WITH query, n
-          ORDER BY CASE
-            WHEN toLower(coalesce(n.id, '')) = query THEN 0
-            WHEN toLower(coalesce(n.symbol, '')) = query THEN 1
-            WHEN toLower(coalesce(n.displayName, '')) = query THEN 2
-            ELSE 3
-          END
-          WITH query, collect(n)[0] AS match
-          RETURN query, match
+          OPTIONAL MATCH (n:Entity {id: query})
+          WHERE n IS NULL OR size($nodeTypes) = 0 OR n.typeName IN $nodeTypes OR n.typeCode IN $nodeTypes
+          RETURN query, n
         `,
-        {
-          queries: uniqueQueries.map((query) => query.toLowerCase()),
-          nodeTypes,
-        },
+        { queries: uniqueQueries, nodeTypes },
       );
 
-      return result.records.map((record) => {
-        const lowerQuery = String(record.get('query'));
-        const originalQuery = lowerToOriginal.get(lowerQuery) ?? lowerQuery;
-        const node = record.get('match') as Neo4jNode | null;
+      const unresolved: string[] = [];
+      for (const record of exactResult.records) {
+        const query = String(record.get('query'));
+        const node = record.get('n') as Neo4jNode | null;
+        if (node) {
+          matchByLowerQuery.set(query.toLowerCase(), node);
+        } else {
+          unresolved.push(query.toLowerCase());
+        }
+      }
 
+      // Phase 2: remaining tokens (symbols/names/aliases) via the entitySearch fulltext index,
+      // scoped to only what phase 1 couldn't resolve.
+      if (unresolved.length > 0) {
+        const fulltextQueryToToken = new Map(unresolved.map((token) => [buildFulltextQuery(token), token]));
+
+        const fulltextResult = await session.run(
+          `
+            UNWIND $queries AS query
+            CALL {
+              WITH query
+              CALL db.index.fulltext.queryNodes($indexName, query) YIELD node, score
+              WHERE size($nodeTypes) = 0 OR node.typeName IN $nodeTypes OR node.typeCode IN $nodeTypes
+              RETURN node
+              ORDER BY score DESC
+              LIMIT 1
+            }
+            RETURN query, node
+          `,
+          {
+            queries: [...fulltextQueryToToken.keys()],
+            indexName: FULLTEXT_INDEX,
+            nodeTypes,
+          },
+        );
+
+        for (const record of fulltextResult.records) {
+          const token = fulltextQueryToToken.get(String(record.get('query')));
+          const node = record.get('node') as Neo4jNode | null;
+          if (token && node) {
+            matchByLowerQuery.set(token, node);
+          }
+        }
+      }
+
+      const payload = uniqueQueries.map((originalQuery) => {
+        const node = matchByLowerQuery.get(originalQuery.toLowerCase());
         if (!node) {
           return { query: originalQuery, match: null };
         }
@@ -755,6 +801,9 @@ export class OptimusKgService implements OnModuleInit {
           },
         };
       });
+
+      await this.setCachedValue(cacheKey, payload, CACHE_TTL_SEARCH_SECONDS);
+      return payload;
     } finally {
       await this.releaseSession(session);
     }
@@ -991,10 +1040,7 @@ export class OptimusKgService implements OnModuleInit {
   ): Promise<SerializedGraphPayload> {
     const mergedNodes = new Map<string, OptimusNodeSummary>();
     const mergedEdges = new Map<string, OptimusEdgeSummary>();
-    const boundedNodeIds = Array.from(new Set(nodeIds.filter((nodeId) => nodeId.trim().length > 0))).slice(
-      0,
-      MAX_EXPANSION_SEED_COUNT,
-    );
+    const boundedNodeIds = Array.from(new Set(nodeIds.filter((nodeId) => nodeId.trim().length > 0)));
     const boundedMaxNodes = clampInteger(maxNodes, 1, DEFAULT_SUBGRAPH_HARD_LIMIT);
     const perSeedBudget =
       boundedNodeIds.length > 0
@@ -1002,16 +1048,11 @@ export class OptimusKgService implements OnModuleInit {
         : boundedMaxNodes;
     let truncated = false;
 
-    for (const nodeId of boundedNodeIds) {
-      const remainingCapacity = boundedMaxNodes - mergedNodes.size;
-      if (remainingCapacity <= 0) {
-        truncated = true;
-        break;
-      }
+    const seedSubgraphs = await Promise.all(
+      boundedNodeIds.map((nodeId) => this.subgraph(nodeId, hops, perSeedBudget, degreeLimit, relationshipTypes, nodeTypes)),
+    );
 
-      const seedBudget = Math.max(1, Math.min(remainingCapacity, perSeedBudget));
-      const subgraph = await this.subgraph(nodeId, hops, seedBudget, degreeLimit, relationshipTypes, nodeTypes);
-
+    for (const subgraph of seedSubgraphs) {
       for (const node of subgraph.nodes) {
         if (!mergedNodes.has(node.key) && mergedNodes.size >= boundedMaxNodes) {
           truncated = true;
