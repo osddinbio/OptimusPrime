@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { useLlmModelSelector } from '@/lib/hooks/use-llm-model-selector';
 import { useStore } from '@/lib/hooks';
 import { useKGStore } from '@/lib/hooks/use-kg-store';
+import { LLM_MODELS } from '@/lib/data';
 import type { KGUIMessage } from '@/lib/kg-chat-types';
 import { buildNodeSearchIndex, buildPropertySearchIndex, KG_TOOLS, type ToolContext } from '@/lib/kg-tools';
 import { generateSessionId, getUserId } from '@/lib/langfuse-tracking';
@@ -38,6 +39,7 @@ import {
   ModelSelectorLogo,
   ModelSelectorName,
   ModelSelectorTrigger,
+  ModelSelectorLogoGroup,
 } from '../ai-elements/model-selector';
 import {
   PromptInput,
@@ -223,12 +225,23 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   const [planError, setPlanError] = React.useState<string | null>(null);
   const planRequestId = React.useRef(0);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
-  const [model, setModel] = React.useState<string>('nvidia:openai/gpt-oss-120b');
-  const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
-  const selectedModelData = React.useMemo(
-    () => KG_CHAT_MODELS.find((entry) => entry.id === model) ?? KG_CHAT_MODELS[0],
-    [model],
-  );
+  const {
+    apiDialogOpen,
+    apiKeyInput,
+    apiKeys,
+    availableModels,
+    handleApiDialogOpenChange,
+    handleDeleteApiKey,
+    handleSaveApiKey,
+    model,
+    modelSelectorOpen,
+    pendingModelData,
+    selectedModelData,
+    selectModel,
+    setApiKeyInput,
+    setModel,
+    setModelSelectorOpen,
+  } = useLlmModelSelector('openai:gpt-4.1-mini');
 
   const sessionId = React.useMemo(() => generateSessionId(), []);
 
@@ -850,10 +863,45 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   );
 
 	  const renderPromptInput = () => {
-	    const modelGroups = [...new Set(KG_CHAT_MODELS.map((entry) => entry.chef))];
+	    const modelGroups = ['NVIDIA', 'OpenAI', ...new Set(availableModels.map((entry) => entry.chef))].filter(
+      (chef, index, all) => all.indexOf(chef) === index && availableModels.some((entry) => entry.chef === chef),
+    );
 
 	    return (
 	      <PromptInputProvider>
+            <Dialog open={apiDialogOpen} onOpenChange={handleApiDialogOpenChange}>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>{pendingModelData?.chef ?? 'Provider'} API Key</DialogTitle>
+                  <DialogDescription>
+                    {pendingModelData
+                      ? `An API key is required to use ${pendingModelData.name}. Your key is stored only in this browser and sent directly with your requests — it is never saved on our servers.`
+                      : 'Please provide your API key to use this model.'}
+                  </DialogDescription>
+                </DialogHeader>
+                <Input
+                  type="password"
+                  placeholder="Enter API key"
+                  value={apiKeyInput}
+                  onChange={(e) => setApiKeyInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveApiKey();
+                  }}
+                  autoFocus
+                />
+                <DialogFooter>
+                  {pendingModelData && apiKeys[pendingModelData.chefSlug] && (
+                    <Button variant='destructive' onClick={handleDeleteApiKey} className='mr-auto'>
+                      Remove Key
+                    </Button>
+                  )}
+                  <Button variant='outline' onClick={() => handleApiDialogOpenChange(false)}>
+                    Cancel
+                  </Button>
+                  <Button onClick={handleSaveApiKey}>Save & Use Model</Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
 	        <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
           <PromptInputAttachments>
             {(attachment) => <PromptInputAttachment data={attachment} />}
@@ -909,13 +957,10 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 	                    <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
 	                    {modelGroups.map((chef) => (
 	                      <ModelSelectorGroup heading={chef} key={chef}>
-	                        {KG_CHAT_MODELS.filter((entry) => entry.chef === chef).map((entry) => (
+	                        {availableModels.filter((entry) => entry.chef === chef).map((entry) => (
 	                        <ModelSelectorItem
 	                          key={entry.id}
-	                          onSelect={() => {
-                                setModel(entry.id);
-                                setModelSelectorOpen(false);
-                              }}
+	                          onSelect={() => selectModel(entry.id)}
 	                          value={entry.id}
 	                        >
 	                          <ModelSelectorLogo provider={entry.chefSlug} />
@@ -925,7 +970,12 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 	                              {entry.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
 	                            </div>
 	                          </ModelSelectorName>
-	                          {model === entry.id ? <CheckIcon className='ml-1 size-4' /> : <div className='ml-1 size-4' />}
+                              <ModelSelectorLogoGroup>
+                                {entry.providers.map((provider) => (
+                                  <ModelSelectorLogo key={provider} provider={provider} />
+                                ))}
+                              </ModelSelectorLogoGroup>
+	                          {model === entry.id ? <CheckIcon className='ml-auto size-4' /> : <div className='ml-auto size-4' />}
 	                        </ModelSelectorItem>
 	                        ))}
 	                      </ModelSelectorGroup>

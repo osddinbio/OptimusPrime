@@ -397,7 +397,7 @@ function toGraphAgentMessages(
 
 export function ExploreKGChat() {
   const [isChatOpen, setIsChatOpen] = React.useState(false);
-  const [model, setModel] = React.useState<OptimusKgModelId>(OPTIMUS_KG_MODELS[0].id);
+  const [model, setModel] = React.useState<OptimusKgModelId>('openai:gpt-4.1-mini');
   const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
   const [networkByMessageId, setNetworkByMessageId] = React.useState<Record<string, AssistantNetworkState>>({});

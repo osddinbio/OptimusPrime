@@ -7,7 +7,7 @@ export function Chat() {
   const [isChatOpen, setIsChatOpen] = React.useState(false);
 
   return (
-    <ChatBase onChatOpen={setIsChatOpen}>
+    <ChatBase onChatOpen={setIsChatOpen} initialModelId='openai:gpt-4.1-mini'>
       {({ handleDeleteMessages, renderMessages, renderPromptInput }) => (
         <div className='flex h-full min-h-0 flex-col rounded-lg border border-gray-200 bg-white shadow-sm'>
           {/* Header */}

@@ -75,6 +75,7 @@ type CheckpointType = {
 export interface ChatBaseProps {
   onChatOpen?: (isOpen: boolean) => void;
   children?: (props: ChatBaseRenderProps) => React.ReactNode;
+  initialModelId?: string;
 }
 
 export interface ChatBaseRenderProps {
@@ -100,7 +101,7 @@ export interface ChatBaseRenderProps {
   renderPromptInput: () => React.ReactNode;
 }
 
-export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
+export function ChatBase({ onChatOpen, children, initialModelId }: ChatBaseProps) {
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const {
@@ -120,7 +121,7 @@ export function ChatBase({ onChatOpen, children }: ChatBaseProps) {
     setApiKeyInput,
     setModel,
     setModelSelectorOpen,
-  } = useLlmModelSelector();
+  } = useLlmModelSelector(initialModelId);
 
   // Generate unique IDs for Langfuse session tracking
   const sessionId = React.useMemo(() => generateSessionId(), []);
