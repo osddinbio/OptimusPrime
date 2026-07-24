@@ -75,8 +75,8 @@ function apiBaseUrl() {
   return envURL(process.env.NEXT_PUBLIC_BACKEND_URL);
 }
 
-async function fetchJson<T>(path: string): Promise<T> {
-  const response = await fetch(`${apiBaseUrl()}${path}`);
+async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${apiBaseUrl()}${path}`, init);
   const responseText = await response.text();
 
   if (!response.ok) {
@@ -585,6 +585,23 @@ export function clearPersistedKnowledgeGraph() {
 
 export async function fetchOptimusStats() {
   return fetchJson<OptimusGraphStats>('/optimus/stats');
+}
+
+export async function fetchOptimusNodeTypes() {
+  return fetchJson<OptimusGraphStats['nodeTypes']>('/optimus/node-types');
+}
+
+export interface OptimusBulkResolveResult {
+  query: string;
+  match: OptimusSearchResult | null;
+}
+
+export async function resolveOptimusNodesBulk(queries: string[], nodeTypes: string[] = []) {
+  return fetchJson<OptimusBulkResolveResult[]>('/optimus/resolve-bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ queries, nodeTypes }),
+  });
 }
 
 export async function fetchRandomOptimusNode() {

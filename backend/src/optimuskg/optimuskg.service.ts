@@ -240,6 +240,21 @@ export class OptimusKgService implements OnModuleInit {
     } finally {
       await this.releaseSession(session);
     }
+
+    await this.ensureIndexes();
+  }
+
+  private async ensureIndexes() {
+    const session = this.getSession();
+
+    try {
+      await session.run('CREATE INDEX entity_id_index IF NOT EXISTS FOR (n:Entity) ON (n.id)');
+    } catch (error) {
+      this.logger.warn('Failed to ensure Entity.id index exists');
+      this.logger.warn(error);
+    } finally {
+      await this.releaseSession(session);
+    }
   }
 
   private cacheKey(scope: string, input: Record<string, unknown> = {}) {
@@ -662,6 +677,110 @@ export class OptimusKgService implements OnModuleInit {
         .slice(0, boundedLimit);
 
       await this.setCachedValue(cacheKey, payload, CACHE_TTL_SEARCH_SECONDS);
+      return payload;
+    } finally {
+      await this.releaseSession(session);
+    }
+  }
+
+  async bulkResolveNodes(
+    queries: string[],
+    nodeTypes: string[] = [],
+  ): Promise<Array<{ query: string; match: OptimusSearchResult | null }>> {
+    const trimmedQueries = queries.map((query) => query.trim()).filter((query) => query.length > 0);
+    const uniqueQueries = Array.from(new Set(trimmedQueries));
+
+    if (uniqueQueries.length === 0) {
+      return [];
+    }
+
+    const lowerToOriginal = new Map<string, string>();
+    for (const query of uniqueQueries) {
+      const lower = query.toLowerCase();
+      if (!lowerToOriginal.has(lower)) {
+        lowerToOriginal.set(lower, query);
+      }
+    }
+
+    const session = this.getSession();
+
+    try {
+      const result = await session.run(
+        `
+          UNWIND $queries AS query
+          OPTIONAL MATCH (n:Entity)
+          WHERE (size($nodeTypes) = 0 OR n.typeName IN $nodeTypes OR n.typeCode IN $nodeTypes)
+            AND (
+              toLower(coalesce(n.id, '')) = query
+              OR toLower(coalesce(n.displayName, '')) = query
+              OR toLower(coalesce(n.name, '')) = query
+              OR toLower(coalesce(n.symbol, '')) = query
+              OR query IN [t IN coalesce(n.searchTerms, []) | toLower(t)]
+              OR query IN [t IN coalesce(n.sourceIds, []) | toLower(t)]
+            )
+          WITH query, n
+          ORDER BY CASE
+            WHEN toLower(coalesce(n.id, '')) = query THEN 0
+            WHEN toLower(coalesce(n.symbol, '')) = query THEN 1
+            WHEN toLower(coalesce(n.displayName, '')) = query THEN 2
+            ELSE 3
+          END
+          WITH query, collect(n)[0] AS match
+          RETURN query, match
+        `,
+        {
+          queries: uniqueQueries.map((query) => query.toLowerCase()),
+          nodeTypes,
+        },
+      );
+
+      return result.records.map((record) => {
+        const lowerQuery = String(record.get('query'));
+        const originalQuery = lowerToOriginal.get(lowerQuery) ?? lowerQuery;
+        const node = record.get('match') as Neo4jNode | null;
+
+        if (!node) {
+          return { query: originalQuery, match: null };
+        }
+
+        const props = node.properties as Record<string, unknown>;
+        return {
+          query: originalQuery,
+          match: {
+            id: String(props.id),
+            typeCode: String(props.typeCode),
+            typeName: String(props.typeName),
+            displayName: String(props.displayName),
+            matchedOn: ['bulk-resolve'],
+          },
+        };
+      });
+    } finally {
+      await this.releaseSession(session);
+    }
+  }
+
+  async nodeTypeCounts(): Promise<OptimusGraphStats['nodeTypes']> {
+    const cacheKey = this.cacheKey('node-types');
+    const cached = await this.getCachedValue<OptimusGraphStats['nodeTypes']>(cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const session = this.getSession();
+
+    try {
+      const typesResult = await session.run(
+        'MATCH (n:Entity) RETURN n.typeCode AS typeCode, n.typeName AS typeName, count(*) AS count ORDER BY typeName',
+      );
+
+      const payload = typesResult.records.map((record) => ({
+        typeCode: String(record.get('typeCode')),
+        typeName: String(record.get('typeName')),
+        count: toNumber(record.get('count')),
+      }));
+
+      await this.setCachedValue(cacheKey, payload, CACHE_TTL_STATS_SECONDS);
       return payload;
     } finally {
       await this.releaseSession(session);

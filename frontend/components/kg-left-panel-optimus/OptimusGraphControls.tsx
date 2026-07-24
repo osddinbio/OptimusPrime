@@ -17,6 +17,7 @@ import {
   applyOptimusGraph,
   clearRenderedKnowledgeGraph,
   fetchOptimusExpansion,
+  fetchOptimusNodeTypes,
   fetchOptimusShortestPath,
   fetchOptimusStats,
   fetchOptimusSubgraph,
@@ -31,23 +32,63 @@ import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 import { ScrollArea } from '../ui/scroll-area';
 import { Spinner } from '../ui/spinner';
+import { SeedResolveDialog } from './SeedResolveDialog';
+
+type NetworkPresetKey = 'base' | 'expanded' | 'vast';
+
+const NETWORK_PRESETS: Record<
+  NetworkPresetKey,
+  { label: string; description: string; radius: number; maxNodes: number; degreeLimit: number }
+> = {
+  base: {
+    label: 'Base',
+    description: 'Tight neighborhood, fast to load',
+    radius: 1,
+    maxNodes: 150,
+    degreeLimit: 12,
+  },
+  expanded: {
+    label: 'Expanded',
+    description: 'Moderate multi-hop network',
+    radius: 2,
+    maxNodes: 500,
+    degreeLimit: 18,
+  },
+  vast: {
+    label: 'Vast',
+    description: 'Large exploratory network',
+    radius: 3,
+    maxNodes: 1500,
+    degreeLimit: 24,
+  },
+};
+
+function presetForSeedCount(count: number): NetworkPresetKey {
+  if (count <= 25) {
+    return 'vast';
+  }
+  if (count <= 50) {
+    return 'expanded';
+  }
+  return 'base';
+}
 
 export function OptimusGraphControls() {
-  const MAX_RADIUS = 15;
-  const MAX_NODES = 5000;
-  const MAX_DEGREE_LIMIT = 35;
   const sigmaInstance = useKGStore((state) => state.sigmaInstance);
   const selectedNodes = useKGStore((state) => state.selectedNodes);
   const [collapsed, setCollapsed] = React.useState(true);
   const [stats, setStats] = React.useState<OptimusGraphStats | null>(null);
   const [statsError, setStatsError] = React.useState<string | null>(null);
   const [statsLoading, setStatsLoading] = React.useState(false);
-  const [searchQuery, setSearchQuery] = React.useState('');
-  const [searchLoading, setSearchLoading] = React.useState(false);
-  const [searchResults, setSearchResults] = React.useState<OptimusSearchResult[]>([]);
-  const [radius, setRadius] = React.useState('5');
-  const [maxNodes, setMaxNodes] = React.useState('2000');
-  const [degreeLimit, setDegreeLimit] = React.useState('17');
+  const [nodeTypeOptions, setNodeTypeOptions] = React.useState<OptimusGraphStats['nodeTypes']>([]);
+  const [selectedPreset, setSelectedPreset] = React.useState<NetworkPresetKey>('base');
+  const [seedTypeFilter, setSeedTypeFilter] = React.useState('');
+  const [bulkDialogOpen, setBulkDialogOpen] = React.useState(false);
+  const [seedQuery, setSeedQuery] = React.useState('');
+  const [seedSearchLoading, setSeedSearchLoading] = React.useState(false);
+  const [seedSearchResults, setSeedSearchResults] = React.useState<OptimusSearchResult[]>([]);
+  const [stagedSeeds, setStagedSeeds] = React.useState<OptimusSearchResult[]>([]);
+  const [seedResolving, setSeedResolving] = React.useState(false);
   const [pathDepth, setPathDepth] = React.useState('6');
   const [pathSourceId, setPathSourceId] = React.useState('');
   const [pathTargetId, setPathTargetId] = React.useState('');
@@ -72,6 +113,14 @@ export function OptimusGraphControls() {
   }, []);
 
   React.useEffect(() => {
+    fetchOptimusNodeTypes()
+      .then(setNodeTypeOptions)
+      .catch((error) => {
+        console.error(error);
+      });
+  }, []);
+
+  React.useEffect(() => {
     if (selectedNodes.length > 0) {
       setPathSourceId(selectedNodes[0]);
     }
@@ -84,32 +133,32 @@ export function OptimusGraphControls() {
   }, [selectedNodes]);
 
   React.useEffect(() => {
-    const trimmedQuery = searchQuery.trim();
+    const trimmedQuery = seedQuery.trim();
 
     if (trimmedQuery.length < 2) {
-      setSearchResults([]);
-      setSearchLoading(false);
+      setSeedSearchResults([]);
+      setSeedSearchLoading(false);
       return;
     }
 
     let cancelled = false;
     const timeout = window.setTimeout(() => {
-      setSearchLoading(true);
-      searchOptimusNodes(trimmedQuery, 12)
+      setSeedSearchLoading(true);
+      searchOptimusNodes(trimmedQuery, 50, seedTypeFilter ? [seedTypeFilter] : [])
         .then((results) => {
           if (!cancelled) {
-            setSearchResults(results);
+            setSeedSearchResults(results);
           }
         })
         .catch((error) => {
           console.error(error);
           if (!cancelled) {
-            setSearchResults([]);
+            setSeedSearchResults([]);
           }
         })
         .finally(() => {
           if (!cancelled) {
-            setSearchLoading(false);
+            setSeedSearchLoading(false);
           }
         });
     }, 250);
@@ -118,7 +167,7 @@ export function OptimusGraphControls() {
       cancelled = true;
       window.clearTimeout(timeout);
     };
-  }, [searchQuery]);
+  }, [seedQuery, seedTypeFilter]);
 
   React.useEffect(() => {
     const trimmedQuery = pathSourceId.trim();
@@ -194,54 +243,27 @@ export function OptimusGraphControls() {
     };
   }, [pathTargetId]);
 
-  const parsedRadius = React.useMemo(
-    () => Math.min(MAX_RADIUS, Math.max(1, Number.parseInt(radius, 10) || 1)),
-    [radius],
-  );
-  const parsedMaxNodes = React.useMemo(
-    () => Math.min(MAX_NODES, Math.max(50, Number.parseInt(maxNodes, 10) || 250)),
-    [maxNodes],
-  );
-  const parsedDegreeLimit = React.useMemo(
-    () => Math.min(MAX_DEGREE_LIMIT, Math.max(1, Number.parseInt(degreeLimit, 10) || 12)),
-    [degreeLimit],
-  );
+  const activePreset = NETWORK_PRESETS[selectedPreset];
   const parsedPathDepth = React.useMemo(() => Math.max(1, Number.parseInt(pathDepth, 10) || 6), [pathDepth]);
 
   React.useEffect(() => {
     const currentOptions = useKGStore.getState().optimusQueryOptions;
     if (
-      currentOptions.radius === parsedRadius &&
-      currentOptions.maxNodes === parsedMaxNodes &&
-      currentOptions.degreeLimit === parsedDegreeLimit
+      currentOptions.radius === activePreset.radius &&
+      currentOptions.maxNodes === activePreset.maxNodes &&
+      currentOptions.degreeLimit === activePreset.degreeLimit
     ) {
       return;
     }
 
     useKGStore.setState({
       optimusQueryOptions: {
-        radius: parsedRadius,
-        maxNodes: parsedMaxNodes,
-        degreeLimit: parsedDegreeLimit,
+        radius: activePreset.radius,
+        maxNodes: activePreset.maxNodes,
+        degreeLimit: activePreset.degreeLimit,
       },
     });
-  }, [parsedRadius, parsedMaxNodes, parsedDegreeLimit]);
-
-  function showLimitNotice() {
-    const requestedRadius = Number.parseInt(radius, 10) || 1;
-    const requestedMaxNodes = Number.parseInt(maxNodes, 10) || 250;
-    const requestedDegreeLimit = Number.parseInt(degreeLimit, 10) || 12;
-
-    if (
-      requestedRadius > MAX_RADIUS ||
-      requestedMaxNodes > MAX_NODES ||
-      requestedDegreeLimit > MAX_DEGREE_LIMIT
-    ) {
-      toast.info('Large graph settings were capped for stability', {
-        description: `Radius ${parsedRadius}, max nodes ${parsedMaxNodes}, degree limit ${parsedDegreeLimit}`,
-      });
-    }
-  }
+  }, [activePreset]);
 
   async function replaceWithSubgraph(nodeId: string) {
     if (!sigmaInstance) {
@@ -251,11 +273,10 @@ export function OptimusGraphControls() {
 
     setWorking(true);
     try {
-      showLimitNotice();
       const payload = await fetchOptimusSubgraph(nodeId, {
-        radius: parsedRadius,
-        maxNodes: parsedMaxNodes,
-        degreeLimit: parsedDegreeLimit,
+        radius: activePreset.radius,
+        maxNodes: activePreset.maxNodes,
+        degreeLimit: activePreset.degreeLimit,
       });
 
       await applyOptimusGraph(sigmaInstance, payload, 'replace', [nodeId]);
@@ -285,11 +306,10 @@ export function OptimusGraphControls() {
 
     setWorking(true);
     try {
-      showLimitNotice();
       const payload = await fetchOptimusExpansion(nodeIds, {
-        hops: parsedRadius,
-        maxNodes: parsedMaxNodes,
-        degreeLimit: parsedDegreeLimit,
+        hops: activePreset.radius,
+        maxNodes: activePreset.maxNodes,
+        degreeLimit: activePreset.degreeLimit,
       });
 
       await applyOptimusGraph(sigmaInstance, payload, 'merge', nodeIds);
@@ -306,6 +326,53 @@ export function OptimusGraphControls() {
     }
   }
 
+  async function seedNetworkFrom(nodeIds: string[]) {
+    if (!sigmaInstance) {
+      toast.error('Graph renderer is not ready yet');
+      return;
+    }
+
+    if (nodeIds.length === 0) {
+      toast.error('Add at least one seed node');
+      return;
+    }
+
+    const seedPreset = NETWORK_PRESETS[presetForSeedCount(nodeIds.length)];
+
+    setWorking(true);
+    try {
+      if (nodeIds.length === 1) {
+        const payload = await fetchOptimusSubgraph(nodeIds[0], {
+          radius: seedPreset.radius,
+          maxNodes: seedPreset.maxNodes,
+          degreeLimit: seedPreset.degreeLimit,
+        });
+        await applyOptimusGraph(sigmaInstance, payload, 'replace', nodeIds);
+        toast.success('Seeded OptimusKG network', {
+          description: `${payload.nodes.length} nodes, ${payload.edges.length} edges (${seedPreset.label} preset)`,
+        });
+        return;
+      }
+
+      const payload = await fetchOptimusExpansion(nodeIds, {
+        hops: seedPreset.radius,
+        maxNodes: seedPreset.maxNodes,
+        degreeLimit: seedPreset.degreeLimit,
+      });
+      await applyOptimusGraph(sigmaInstance, payload, 'replace', nodeIds);
+      toast.success('Seeded OptimusKG network', {
+        description: `${payload.nodes.length} nodes, ${payload.edges.length} edges from ${nodeIds.length} seeds (${seedPreset.label} preset)`,
+      });
+    } catch (error) {
+      console.error(error);
+      toast.error('Failed to seed OptimusKG network', {
+        description: error instanceof Error ? error.message : 'Unknown error',
+      });
+    } finally {
+      setWorking(false);
+    }
+  }
+
   async function handleExpandSelected() {
     if (selectedNodes.length === 0) {
       toast.error('Select or search at least one node to expand');
@@ -315,24 +382,84 @@ export function OptimusGraphControls() {
     await mergeExpansion(selectedNodes);
   }
 
-  async function handleSearch() {
-    if (searchQuery.trim().length < 2) {
-      toast.error('Enter at least 2 characters to search OptimusKG');
+  function mergeSeedResults(current: OptimusSearchResult[], incoming: OptimusSearchResult[]) {
+    const merged = [...current];
+    for (const result of incoming) {
+      if (!merged.some((seed) => seed.id === result.id)) {
+        merged.push(result);
+      }
+    }
+    return merged;
+  }
+
+  function addSeedNode(result: OptimusSearchResult) {
+    setStagedSeeds((current) => mergeSeedResults(current, [result]));
+    setSeedQuery('');
+    setSeedSearchResults([]);
+  }
+
+  function addAllSeedResults() {
+    if (seedSearchResults.length === 0) {
+      return;
+    }
+    setStagedSeeds((current) => mergeSeedResults(current, seedSearchResults));
+    setSeedQuery('');
+    setSeedSearchResults([]);
+  }
+
+  function removeSeedNode(nodeId: string) {
+    setStagedSeeds((current) => current.filter((seed) => seed.id !== nodeId));
+  }
+
+  async function resolveSeedTokens(tokens: string[]): Promise<OptimusSearchResult[]> {
+    const uniqueTokens = Array.from(new Set(tokens.map((token) => token.trim()).filter(Boolean)));
+
+    return Promise.all(
+      uniqueTokens.map(async (token) => {
+        try {
+          const results = await searchOptimusNodes(token, 1, seedTypeFilter ? [seedTypeFilter] : []);
+          if (results.length > 0) {
+            return results[0];
+          }
+        } catch (error) {
+          console.error(error);
+        }
+
+        return {
+          id: token,
+          typeCode: seedTypeFilter || '',
+          typeName: seedTypeFilter || 'Unknown',
+          displayName: token,
+          matchedOn: [],
+        } satisfies OptimusSearchResult;
+      }),
+    );
+  }
+
+  async function handleSeedSubmit() {
+    const rawQuery = seedQuery.trim();
+    let seeds = stagedSeeds;
+
+    if (rawQuery) {
+      setSeedResolving(true);
+      try {
+        const tokens = rawQuery.split(',');
+        const resolved = await resolveSeedTokens(tokens);
+        seeds = mergeSeedResults(stagedSeeds, resolved);
+        setStagedSeeds(seeds);
+        setSeedQuery('');
+        setSeedSearchResults([]);
+      } finally {
+        setSeedResolving(false);
+      }
+    }
+
+    if (seeds.length === 0) {
+      toast.error('Add at least one seed node before pressing Enter');
       return;
     }
 
-    setSearchLoading(true);
-    try {
-      const results = await searchOptimusNodes(searchQuery.trim(), 12);
-      setSearchResults(results);
-    } catch (error) {
-      console.error(error);
-      toast.error('Failed to search OptimusKG', {
-        description: error instanceof Error ? error.message : 'Unknown error',
-      });
-    } finally {
-      setSearchLoading(false);
-    }
+    await seedNetworkFrom(seeds.map((seed) => seed.id));
   }
 
   function highlightNodeInCurrentGraph(nodeId: string) {
@@ -351,22 +478,6 @@ export function OptimusGraphControls() {
     useKGStore.getState().setGraphSelection({ nodeIds: [nodeId], edgeIds: [] });
     sigmaInstance.refresh();
     return true;
-  }
-
-  async function handleSuggestionSelect(result: OptimusSearchResult) {
-    setSearchQuery(result.displayName);
-    if (highlightNodeInCurrentGraph(result.id)) {
-      toast.success('Highlighted node in graph', {
-        description: result.displayName,
-      });
-      return;
-    }
-
-    await replaceWithSubgraph(result.id);
-    useKGStore.setState({
-      nodeSearchQuery: result.id,
-    });
-    useKGStore.getState().setGraphSelection({ nodeIds: [result.id], edgeIds: [] });
   }
 
   async function handleRandomLoad() {
@@ -397,8 +508,9 @@ export function OptimusGraphControls() {
     setWorking(true);
     try {
       await clearRenderedKnowledgeGraph(sigmaInstance);
-      setSearchQuery('');
-      setSearchResults([]);
+      setSeedQuery('');
+      setSeedSearchResults([]);
+      setStagedSeeds([]);
       setPathSourceId('');
       setPathTargetId('');
       toast.success('Cleared the current knowledge graph');
@@ -606,26 +718,33 @@ export function OptimusGraphControls() {
 
       {(
         <>
-      <div className='flex flex-wrap gap-2'>
-        <div className='flex-1 min-w-[60px] space-y-1'>
-          <Label className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider'>Radius</Label>
-          <Input value={radius} onChange={(e) => setRadius(e.target.value)} className='h-8 text-xs border-gray-200 bg-transparent w-full' />
-        </div>
-        <div className='flex-1 min-w-[60px] space-y-1'>
-          <Label className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider'>Max Nodes</Label>
-          <Input value={maxNodes} onChange={(e) => setMaxNodes(e.target.value)} className='h-8 text-xs border-gray-200 bg-transparent w-full' />
-        </div>
-        <div className='flex-1 min-w-[70px] space-y-1'>
-          <Label className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider'>Degree</Label>
-          <Input
-            value={degreeLimit}
-            onChange={(e) => setDegreeLimit(e.target.value)}
-            className='h-8 text-xs border-gray-200 bg-transparent w-full'
-          />
-        </div>
+      <Label className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider'>Network Size</Label>
+      <div className='mt-1 grid grid-cols-3 gap-2'>
+        {(Object.keys(NETWORK_PRESETS) as NetworkPresetKey[]).map((key) => {
+          const preset = NETWORK_PRESETS[key];
+          const active = selectedPreset === key;
+          return (
+            <button
+              type='button'
+              key={key}
+              onClick={() => setSelectedPreset(key)}
+              className={`rounded-lg border px-2 py-1.5 text-left transition ${
+                active
+                  ? 'border-gray-800 bg-gray-900 text-white shadow-sm'
+                  : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50'
+              }`}
+            >
+              <div className='text-[11px] font-bold'>{preset.label}</div>
+              <div className={`text-[9px] leading-tight ${active ? 'text-gray-300' : 'text-gray-400'}`}>
+                {preset.description}
+              </div>
+            </button>
+          );
+        })}
       </div>
       <p className='mt-2 text-[10px] text-gray-500 leading-tight'>
-        Safety caps: radius {MAX_RADIUS}, max nodes {MAX_NODES.toLocaleString()}, degree limit {MAX_DEGREE_LIMIT}.
+        {activePreset.label}: radius {activePreset.radius}, max nodes {activePreset.maxNodes.toLocaleString()}, degree
+        limit {activePreset.degreeLimit}.
       </p>
 
       <div className='mt-3 flex flex-wrap gap-2'>
@@ -686,34 +805,87 @@ export function OptimusGraphControls() {
       <div className='mt-5 space-y-3 rounded border border-gray-200 bg-white p-3 shadow-sm'>
         <div className='flex items-center gap-2 font-semibold text-gray-800 text-[11px]'>
           <SearchIcon className='size-3 text-gray-600' />
-          Search OptimusKG Nodes
+          Seed Nodes
         </div>
-        <div className='flex flex-wrap gap-2'>
-          <div className='min-w-[140px] flex-1'>
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder='ID, Gene, Disease...'
-              className='h-8 text-xs border-gray-200 bg-transparent w-full'
-            />
+
+        <div className='space-y-1'>
+          <Label className='text-[10px] font-semibold text-gray-500 uppercase tracking-wider'>Node Type</Label>
+          <select
+            value={seedTypeFilter}
+            onChange={(e) => setSeedTypeFilter(e.target.value)}
+            className='h-8 w-full rounded-md border border-gray-200 bg-transparent px-2 text-xs text-gray-700'
+          >
+            <option value=''>All types</option>
+            {nodeTypeOptions.map((nodeType) => (
+              <option key={nodeType.typeCode} value={nodeType.typeCode}>
+                {nodeType.typeName}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {stagedSeeds.length > 0 && (
+          <div className='flex flex-wrap gap-1.5'>
+            {stagedSeeds.map((seed) => (
+              <span
+                key={seed.id}
+                className='inline-flex items-center gap-1 rounded-full border border-gray-200 bg-gray-100 px-2 py-1 text-[11px] text-gray-800'
+              >
+                {seed.displayName}
+                <button
+                  type='button'
+                  className='ml-0.5 text-gray-500 hover:text-gray-800'
+                  onClick={() => removeSeedNode(seed.id)}
+                  aria-label={`Remove ${seed.displayName}`}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
           </div>
-          <Button size='sm' variant='outline' className='h-8 bg-white' onClick={handleSearch} disabled={searchLoading}>
-            Search
-          </Button>
-        </div>
-        <p className='text-[10px] text-gray-500 leading-tight'>Suggestions appear while you type. Click a result to load its connected neighborhood.</p>
+        )}
+
+        <Input
+          value={seedQuery}
+          onChange={(e) => setSeedQuery(e.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              void handleSeedSubmit();
+            }
+          }}
+          placeholder='Node ID or name, comma-separated (ENSG00000142168, SOD1, ...)'
+          className='h-8 text-xs border-gray-200 bg-transparent w-full'
+        />
+        <p className='text-[10px] text-gray-500 leading-tight'>
+          Search by Node ID or name, click a suggestion (or &quot;Select All&quot;) to stage it as a seed - or
+          paste comma-separated Node IDs/names directly. Press Enter to build a network from your seed nodes.
+          Network size is chosen automatically: up to 25 seeds uses Vast, up to 50 uses Expanded, more uses Base.
+        </p>
       </div>
 
-      {searchQuery.trim().length >= 2 && (
+      {seedQuery.trim().length >= 2 && (
         <ScrollArea className='mt-2 h-36 rounded border border-gray-200 bg-white p-2 [&_[data-slot=scroll-area-scrollbar]]:hidden'>
-          {searchLoading ? (
+          {seedSearchLoading ? (
             <div className='flex h-full items-center justify-center text-xs text-gray-500'>
               <Spinner size='small' />
               <span className='ml-2'>Searching OptimusKG...</span>
             </div>
-          ) : searchResults.length > 0 ? (
+          ) : seedSearchResults.length > 0 ? (
             <div className='space-y-2'>
-              {searchResults.map((result) => (
+              {seedSearchResults.length > 1 && (
+                <Button
+                  type='button'
+                  size='sm'
+                  variant='outline'
+                  className='h-7 w-full px-2 text-[11px]'
+                  onClick={addAllSeedResults}
+                  disabled={working}
+                >
+                  Select All ({seedSearchResults.length})
+                </Button>
+              )}
+              {seedSearchResults.map((result) => (
                 <div
                   key={result.id}
                   role='button'
@@ -722,13 +894,13 @@ export function OptimusGraphControls() {
                   className='w-full cursor-pointer rounded border border-gray-100 bg-slate-50 p-2 text-left text-xs transition hover:border-gray-200 hover:bg-gray-50'
                   onClick={() => {
                     if (!working) {
-                      void handleSuggestionSelect(result);
+                      addSeedNode(result);
                     }
                   }}
                   onKeyDown={(event) => {
                     if (!working && (event.key === 'Enter' || event.key === ' ')) {
                       event.preventDefault();
-                      void handleSuggestionSelect(result);
+                      addSeedNode(result);
                     }
                   }}
                 >
@@ -739,55 +911,46 @@ export function OptimusGraphControls() {
                   {result.matchedOn.length > 0 && (
                     <div className='mt-1 text-[11px] text-gray-500'>Matched on: {result.matchedOn.join(', ')}</div>
                   )}
-                  <div className='mt-2 flex flex-wrap gap-2'>
-                    <Button
-                      type='button'
-                      size='sm'
-                      variant='outline'
-                      className='h-7 px-2 text-[11px]'
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void mergeExpansion([result.id]);
-                      }}
-                      disabled={working}
-                    >
-                      Expand
-                    </Button>
-                    <Button
-                      type='button'
-                      size='sm'
-                      variant='outline'
-                      className='h-7 px-2 text-[11px]'
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setPathSourceId(result.id);
-                      }}
-                    >
-                      Use as A
-                    </Button>
-                    <Button
-                      type='button'
-                      size='sm'
-                      variant='outline'
-                      className='h-7 px-2 text-[11px]'
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setPathTargetId(result.id);
-                      }}
-                    >
-                      Use as B
-                    </Button>
-                  </div>
                 </div>
               ))}
             </div>
           ) : (
             <div className='flex h-full items-center justify-center text-center text-xs text-gray-500'>
-              No OptimusKG matches for &quot;{searchQuery.trim()}&quot;.
+              No OptimusKG matches for &quot;{seedQuery.trim()}&quot;.
             </div>
           )}
         </ScrollArea>
       )}
+
+      <div className='mt-2 flex gap-2'>
+        <Button
+          size='sm'
+          className='flex-1'
+          onClick={() => void handleSeedSubmit()}
+          disabled={working || seedResolving || (stagedSeeds.length === 0 && seedQuery.trim().length === 0)}
+        >
+          {seedResolving ? 'Resolving seeds...' : `Load Network from Seeds (${stagedSeeds.length})`}
+        </Button>
+        <Button
+          size='sm'
+          variant='outline'
+          onClick={() => setBulkDialogOpen(true)}
+          disabled={working}
+        >
+          Bulk Paste
+        </Button>
+      </div>
+
+      <SeedResolveDialog
+        open={bulkDialogOpen}
+        onOpenChange={setBulkDialogOpen}
+        nodeTypeFilter={seedTypeFilter}
+        working={working}
+        onSubmit={(matches) => {
+          setStagedSeeds((current) => mergeSeedResults(current, matches));
+          void seedNetworkFrom(mergeSeedResults(stagedSeeds, matches).map((seed) => seed.id));
+        }}
+      />
 
       {/* <div className='mt-4 space-y-3 rounded border border-gray-200 bg-white p-3 shadow-sm'>
         <div className='flex items-center gap-2 font-semibold text-gray-800 text-[11px]'>

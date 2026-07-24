@@ -1,4 +1,5 @@
-import { Controller, Get, Header, Param, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Post, Query } from '@nestjs/common';
+import { ResolveBulkNodesDto } from './optimuskg.dto';
 import { OptimusKgService } from './optimuskg.service';
 
 function parseList(value?: string): string[] {
@@ -29,6 +30,12 @@ export class OptimusKgController {
   @Header('Cache-Control', 'public, max-age=300, s-maxage=300')
   async graphStats() {
     return this.optimusKgService.graphStats();
+  }
+
+  @Get('node-types')
+  @Header('Cache-Control', 'public, max-age=300, s-maxage=300')
+  async nodeTypeCounts() {
+    return this.optimusKgService.nodeTypeCounts();
   }
 
   @Get('random')
@@ -104,5 +111,10 @@ export class OptimusKgController {
   @Get('nodes/:id')
   async nodeDetails(@Param('id') nodeId: string) {
     return this.optimusKgService.nodeDetails(nodeId);
+  }
+
+  @Post('resolve-bulk')
+  async resolveBulk(@Body() dto: ResolveBulkNodesDto) {
+    return this.optimusKgService.bulkResolveNodes(dto.queries ?? [], dto.nodeTypes ?? []);
   }
 }

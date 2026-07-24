@@ -37,11 +37,12 @@ export function NodeTypeLegend() {
     hiddenTypesRef.current = hiddenTypes;
   }, [hiddenTypes]);
 
-  // Update node type information when graph changes
+  // Update node type information whenever the graph (re)loads
   useEffect(() => {
     if (!sigmaInstance) return;
     const graph = sigmaInstance.getGraph();
-    (sigmaInstance as EventEmitter).once('loaded', () => {
+
+    const handleLoaded = () => {
       // Generate color map
       const typeColorMap = generateTypeColorMap(graph);
 
@@ -64,7 +65,12 @@ export function NodeTypeLegend() {
         .sort((a, b) => b.total - a.total);
 
       setNodeTypes(typesArray);
-    });
+    };
+
+    (sigmaInstance as EventEmitter).on('loaded', handleLoaded);
+    return () => {
+      (sigmaInstance as EventEmitter).off('loaded', handleLoaded);
+    };
   }, [sigmaInstance]);
 
   const toggleTypeVisibility = (nodeType: string) => {
