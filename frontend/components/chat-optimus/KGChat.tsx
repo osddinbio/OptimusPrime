@@ -586,10 +586,10 @@ function ReasoningEvidenceDisclosure(props: {
 
   return (
     <Collapsible className='mt-2 ml-10 rounded-lg border border-slate-200 bg-white shadow-sm'>
-      {/* <CollapsibleTrigger className='flex w-full items-center justify-between px-3 py-2 text-left text-slate-700 text-sm'>
+      <CollapsibleTrigger className='flex w-full items-center justify-between px-3 py-2 text-left text-slate-700 text-sm'>
         <span className='font-medium'>Show Reasoning &amp; Evidence</span>
         <ChevronDownIcon className='size-4' />
-      </CollapsibleTrigger> */}
+      </CollapsibleTrigger>
       <CollapsibleContent className='space-y-2 border-t bg-slate-50 px-2 py-2'>
         {evidence && evidence.plan.length > 0 && (
           <ExecutionPlan plan={evidence.plan} debugSteps={debugSteps} className='mt-0 ml-0' />

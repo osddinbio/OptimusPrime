@@ -110,6 +110,7 @@ export class GraphAgentLlmService {
     temperature?: number;
     maxOutputTokens?: number;
     stopWhen?: Parameters<typeof streamText>[0]['stopWhen'];
+    prepareStep?: Parameters<typeof streamText>[0]['prepareStep'];
     onStepFinish?: Parameters<typeof streamText>[0]['onStepFinish'];
     onFinish?: Parameters<typeof streamText>[0]['onFinish'];
     onError?: Parameters<typeof streamText>[0]['onError'];
@@ -135,6 +136,7 @@ export class GraphAgentLlmService {
       messages: params.messages,
       tools: params.tools as any,
       stopWhen: params.stopWhen,
+      prepareStep: params.prepareStep,
       temperature: params.temperature ?? 0.3,
       maxOutputTokens: params.maxOutputTokens ?? 4096,
       experimental_telemetry: {

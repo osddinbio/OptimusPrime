@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { convertToModelMessages, createUIMessageStream, type UIMessageStreamWriter } from 'ai';
+import { convertToModelMessages, createUIMessageStream, stepCountIs, type UIMessageStreamWriter } from 'ai';
 import type { ModelId } from '@/llm/model.constants';
 import { GRAPH_AGENT_TOOL_CALLING_SYSTEM_PROMPT } from '@/llm/system-prompts';
 import { LlmProviderUnavailableError } from '@/llm/model-provider.service';
@@ -17,9 +17,13 @@ import type {
   GraphToolResult,
   RetrievalPlanStep,
 } from './graph-agent.types';
-import { extractLatestUserText } from './graph-agent.utils';
+import { createStepId, extractLatestUserText } from './graph-agent.utils';
 import { PerformanceLoggerService } from '@/logging/performance-logger.service';
 import { QueryRouterService } from './query-router.service';
+
+// Bounds the tool-calling loop. prepareStep forces toolChoice: 'none' on the last step so the
+// model must produce a text answer instead of potentially ending on a bare tool call.
+const MAX_TOOL_CALL_STEPS = 6;
 
 // The graph-agent chat pipeline: one native tool-calling streamText call, mirroring the
 // Normal-KG pipeline in backend/src/llm/a.ts. The model decides which tools to call - see
@@ -153,7 +157,9 @@ export class GraphAgentToolCallingService {
           functionId: 'graph-agent-tool-calling',
           model: requestedModel,
           reasoningLevel: 'low',
-          stopWhen: ({ steps }: { steps: unknown[] }) => steps.length >= 6,
+          stopWhen: stepCountIs(MAX_TOOL_CALL_STEPS),
+          prepareStep: ({ stepNumber }) =>
+            stepNumber === MAX_TOOL_CALL_STEPS - 1 ? { toolChoice: 'none' as const } : undefined,
           onStepFinish: ({ toolCalls }: { toolCalls: unknown[] }) => {
             toolCallCount += toolCalls?.length ?? 0;
           },
@@ -218,8 +224,8 @@ export class GraphAgentToolCallingService {
   ) {
     writer.write({
       type: 'data-graphDebug',
-      id: `graph-debug-${step.stage}-${Date.now()}`,
-      data: [{ ...step, id: `graph-debug-step-${step.stage}-${Date.now()}`, createdAt: new Date().toISOString() }],
+      id: createStepId(`graph-debug-${step.stage}`),
+      data: [{ ...step, id: createStepId(`graph-debug-step-${step.stage}`), createdAt: new Date().toISOString() }],
     });
     this.performanceLoggerService.agentStep(debugCtx.requestId, {
       sessionId: debugCtx.sessionId,
