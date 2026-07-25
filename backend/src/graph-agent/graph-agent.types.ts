@@ -104,16 +104,9 @@ export type QueryCategory =
   | 'CYPHER_QUERY'
   | 'UNKNOWN';
 
-export type QueryRouteIntent =
-  | QueryIntentClassification['operation']
-  | 'resolve-explicit-mentions'
-  | 'unknown';
+export type QueryRouteIntent = QueryIntentClassification['operation'] | 'resolve-explicit-mentions' | 'unknown';
 
-export type PreferredQueryExecutor =
-  | 'graph_analysis'
-  | 'retrieval'
-  | 'mixed'
-  | 'cypher';
+export type PreferredQueryExecutor = 'graph_analysis' | 'retrieval' | 'mixed' | 'cypher';
 
 export interface QueryRoute {
   category: QueryCategory;
@@ -270,6 +263,7 @@ export type GraphDebugStage =
   | 'validation'
   | 'replanning'
   | 'interpretation'
+  | 'tool-call'
   | 'answer';
 
 export type GraphDebugStatus = 'info' | 'success' | 'warning';

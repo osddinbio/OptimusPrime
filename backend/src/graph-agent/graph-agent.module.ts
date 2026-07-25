@@ -17,6 +17,8 @@ import { GraphContextAgentService } from './graph-context-agent.service';
 import { GraphAgentLlmService } from './graph-agent-llm.service';
 import { GraphAgentController } from './graph-agent.controller';
 import { GraphAgentService } from './graph-agent.service';
+import { GraphAgentToolCallingService } from './graph-agent-tool-calling.service';
+import { GraphAgentToolsService } from './graph-agent-tools.service';
 import { GraphInterpretationService } from './graph-interpretation.service';
 import { GraphAlgorithmsService } from './graph-algorithms.service';
 import { GraphMaterializationService } from './graph-materialization.service';
@@ -93,6 +95,8 @@ import { TestPipelineLoggerService } from './test-pipeline-logger.service';
     ReasoningAgentService,
     TestPipelineLoggerService,
     GraphAgentService,
+    GraphAgentToolsService,
+    GraphAgentToolCallingService,
     ExploreAnswerNetworkService,
   ],
 })

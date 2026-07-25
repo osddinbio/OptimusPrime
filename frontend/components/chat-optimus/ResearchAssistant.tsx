@@ -107,6 +107,7 @@ const STAGE_LABELS: Partial<Record<GraphDebugStep['stage'], string>> = {
   validation: 'Validation',
   replanning: 'Replanning',
   interpretation: 'Interpretation',
+  'tool-call': 'Tool Call',
   answer: 'Answer',
 };
 

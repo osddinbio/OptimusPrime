@@ -11,11 +11,13 @@ import {
 } from './graph-agent.dto';
 import { ExploreAnswerNetworkService } from './explore-answer-network.service';
 import { GraphAgentService } from './graph-agent.service';
+import { GraphAgentToolCallingService } from './graph-agent-tool-calling.service';
 
 @Controller('graph-agent')
 export class GraphAgentController {
   constructor(
     private readonly graphAgentService: GraphAgentService,
+    private readonly graphAgentToolCallingService: GraphAgentToolCallingService,
     private readonly exploreAnswerNetworkService: ExploreAnswerNetworkService,
   ) {}
 
@@ -36,7 +38,10 @@ export class GraphAgentController {
             },
           });
 
-          const stream = this.graphAgentService.createChatStream(promptDto);
+          const stream =
+            promptDto.pipelineMode === 'tool-calling'
+              ? this.graphAgentToolCallingService.createChatStream(promptDto)
+              : this.graphAgentService.createChatStream(promptDto);
           return pipeUIMessageStreamToResponse({
             response: res,
             stream,

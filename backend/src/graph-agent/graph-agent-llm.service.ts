@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { generateObject } from 'ai';
+import { generateObject, streamText, type ModelMessage } from 'ai';
 import type { ModelId } from '@/llm/model.constants';
 import { LlmProviderUnavailableError, ModelProviderService, type ReasoningLevel } from '@/llm/model-provider.service';
 import type { ZodType } from 'zod';
@@ -87,10 +87,63 @@ export class GraphAgentLlmService {
       // the request, but it still opens the circuit breaker so repeated timeouts stop compounding.
       if (this.isTimeoutError(error)) {
         this.lastProviderFailureAt = Date.now();
-        this.logger.warn(`[OptimusKGAgent] llm.call timeout ${JSON.stringify({ functionId: params.functionId, timeoutMs: LLM_CALL_TIMEOUT_MS })}`);
+        this.logger.warn(
+          `[OptimusKGAgent] llm.call timeout ${JSON.stringify({ functionId: params.functionId, timeoutMs: LLM_CALL_TIMEOUT_MS })}`,
+        );
         return undefined;
       }
       return undefined;
     }
+  }
+
+  // Tool-calling counterpart of generateStructuredObject: instead of asking for one structured
+  // object, the model gets a set of tools and decides itself which to call, with what arguments,
+  // across up to `stopWhen` steps - the model chooses the operation, not a regex/enum classifier.
+  // This mirrors the Normal-KG pipeline's generateKGChatStreamWithPlan (backend/src/llm/a.ts).
+  streamWithTools<TOOLS extends Record<string, unknown>>(params: {
+    system: string;
+    messages: ModelMessage[];
+    tools: TOOLS;
+    functionId: string;
+    model?: ModelId;
+    reasoningLevel?: ReasoningLevel;
+    temperature?: number;
+    maxOutputTokens?: number;
+    stopWhen?: Parameters<typeof streamText>[0]['stopWhen'];
+    onStepFinish?: Parameters<typeof streamText>[0]['onStepFinish'];
+    onFinish?: Parameters<typeof streamText>[0]['onFinish'];
+    onError?: Parameters<typeof streamText>[0]['onError'];
+  }) {
+    const modelRegistry = this.modelProviderService.getRegistry();
+    if (!modelRegistry) {
+      throw new Error('Model registry is unavailable');
+    }
+
+    const resolvedModel = this.modelProviderService.resolveModel(params.model, params.reasoningLevel ?? 'low');
+    this.logger.log(
+      `[OptimusKGAgent] llm.streamWithTools ${JSON.stringify({
+        functionId: params.functionId,
+        requestedModel: params.model ?? null,
+        resolvedModel,
+        reasoningLevel: params.reasoningLevel ?? 'low',
+      })}`,
+    );
+
+    return streamText({
+      model: (modelRegistry as any).languageModel(resolvedModel),
+      system: params.system,
+      messages: params.messages,
+      tools: params.tools as any,
+      stopWhen: params.stopWhen,
+      temperature: params.temperature ?? 0.3,
+      maxOutputTokens: params.maxOutputTokens ?? 4096,
+      experimental_telemetry: {
+        isEnabled: true,
+        functionId: params.functionId,
+      },
+      onStepFinish: params.onStepFinish,
+      onFinish: params.onFinish,
+      onError: params.onError,
+    });
   }
 }

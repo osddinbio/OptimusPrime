@@ -110,6 +110,7 @@ export type GraphDebugStage =
   | 'validation'
   | 'replanning'
   | 'interpretation'
+  | 'tool-call'
   | 'answer';
 
 export interface ConversationSemanticMemory {
