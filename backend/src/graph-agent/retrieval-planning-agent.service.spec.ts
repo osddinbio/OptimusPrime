@@ -10,7 +10,12 @@ import type {
   ResolvedEntity,
 } from './graph-agent.types';
 
-const service = new RetrievalPlanningAgentService();
+function buildService(llmResult: unknown) {
+  const graphAgentLlmService = { generateStructuredObject: async () => llmResult };
+  return new RetrievalPlanningAgentService(graphAgentLlmService as any);
+}
+
+const service = buildService(undefined);
 
 function baseRoute(category: QueryRoute['category']): QueryRoute {
   return {
@@ -413,4 +418,70 @@ test('planner uses path-analysis for two-entity path search', () => {
 
   assert.equal(plan[2]?.operation, 'path-analysis');
   assert.equal(plan[2]?.tool, 'runPathAnalysis');
+});
+
+function networkStatisticsParams() {
+  const graphContext: GraphContextResult = {
+    ...baseGraphContext,
+    visibleNodes: [
+      { id: 'n1', label: 'Node 1', nodeType: 'Entity' },
+      { id: 'n2', label: 'Node 2', nodeType: 'Entity' },
+    ],
+    visibleNodeIds: ['n1', 'n2'],
+    graphScope: {
+      mode: 'visible-subgraph',
+      selectedNodeCount: 0,
+      selectedEdgeCount: 0,
+      visibleNodeCount: 2,
+      visibleEdgeCount: 1,
+    },
+    graphReferences: {
+      ...baseGraphContext.graphReferences,
+      referencesVisibleGraph: true,
+    },
+  };
+  const intent: QueryIntentClassification = {
+    primary: 'network-statistics',
+    operation: 'network-statistics',
+    requestedEntityTypes: ['Gene'],
+    allowContextFallback: false,
+  };
+
+  return {
+    query: 'What are the top genes in this network according to the no of connections they had',
+    queryRoute: baseRoute('GRAPH_QUERY'),
+    graphContext,
+    intent,
+    extractedQuery: baseExtractedQuery,
+    resolvedEntities: [] as ResolvedEntity[],
+    state: { ...baseState, visibleNodeIds: graphContext.visibleNodeIds },
+  };
+}
+
+test('reported failure case: LLM refinement picks compute-centrality-metrics for a "top by connections" query', async () => {
+  const llmService = buildService({ operations: ['compute-centrality-metrics'] });
+  const params = networkStatisticsParams();
+  const deterministicPlan = llmService.plan(params);
+  const refinedPlan = await llmService.refinePlanWithLlm({
+    query: params.query,
+    intent: params.intent,
+    plan: deterministicPlan,
+  });
+
+  assert.equal(refinedPlan.length, 1);
+  assert.equal(refinedPlan[0]?.operation, 'compute-centrality-metrics');
+  assert.equal(refinedPlan[0]?.tool, 'computeCentralityMetrics');
+});
+
+test('network-statistics refinement falls back to the deterministic plan when the LLM is unavailable', async () => {
+  const fallbackService = buildService(undefined);
+  const params = networkStatisticsParams();
+  const deterministicPlan = fallbackService.plan(params);
+  const refinedPlan = await fallbackService.refinePlanWithLlm({
+    query: params.query,
+    intent: params.intent,
+    plan: deterministicPlan,
+  });
+
+  assert.deepEqual(refinedPlan, deterministicPlan);
 });

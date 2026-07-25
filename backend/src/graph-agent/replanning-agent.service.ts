@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { z } from 'zod';
+import { GRAPH_AGENT_REPLANNING_SYSTEM_PROMPT } from '@/llm/system-prompts';
 import type {
   ConversationGraphState,
   ExtractedQuery,
@@ -10,10 +12,27 @@ import type {
   RetrievalPlanStep,
 } from './graph-agent.types';
 import { createStepId } from './graph-agent.utils';
+import { GraphAgentLlmService } from './graph-agent-llm.service';
+
+const REPLAN_OPERATION_VALUES = [
+  'find-shared-pathways',
+  'find-shared-diseases',
+  'find-common-neighbors',
+  'shared-entity-analysis',
+  'dwpc-analysis',
+  'get-related-drugs',
+  'retrieve-neighborhood',
+] as const;
+
+const REPLAN_DECISION_SCHEMA = z.object({
+  steps: z.array(z.enum(REPLAN_OPERATION_VALUES)).max(2),
+});
 
 @Injectable()
 export class ReplanningAgentService {
-  replan(params: {
+  constructor(private readonly graphAgentLlmService: GraphAgentLlmService) {}
+
+  async replan(params: {
     query: string;
     intent: QueryIntentClassification;
     graphContext: GraphContextResult;
@@ -23,8 +42,9 @@ export class ReplanningAgentService {
     plan: RetrievalPlanStep[];
     evidence: GraphEvidenceBundle;
     graphValidation?: GraphValidationSummary;
-  }): RetrievalPlanStep[] {
-    const { query, intent, graphContext, extractedQuery, resolvedEntities, state, plan, evidence, graphValidation } = params;
+  }): Promise<RetrievalPlanStep[]> {
+    const { query, intent, graphContext, extractedQuery, resolvedEntities, state, plan, evidence, graphValidation } =
+      params;
     if (!evidence.assessment.needsReplan && graphValidation?.passed !== false) {
       return [];
     }
@@ -35,7 +55,9 @@ export class ReplanningAgentService {
     const nextSteps: RetrievalPlanStep[] = [];
 
     if (
-      (intent.operation === 'path-search' || intent.operation === 'graph-connections' || intent.primary === 'relationship-analysis') &&
+      (intent.operation === 'path-search' ||
+        intent.operation === 'graph-connections' ||
+        intent.primary === 'relationship-analysis') &&
       anchorIds.length >= 2
     ) {
       if (!attempted.has('find-shared-pathways')) {
@@ -152,11 +174,7 @@ export class ReplanningAgentService {
       });
     }
 
-    if (
-      intent.operation === 'drug-search' &&
-      anchorIds.length >= 2 &&
-      !attempted.has('get-related-drugs')
-    ) {
+    if (intent.operation === 'drug-search' && anchorIds.length >= 2 && !attempted.has('get-related-drugs')) {
       nextSteps.push({
         id: createStepId('replan-drugs'),
         intent: 'drug-search',
@@ -166,7 +184,8 @@ export class ReplanningAgentService {
         description: 'Replan: retrieve drugs linked across the active anchors.',
         params: {
           nodeIds: anchorIds.slice(0, 8),
-          aggregateMode: queryLower.includes('shared') || extractedQuery.operatorSignals.includes('shared') ? 'shared' : 'union',
+          aggregateMode:
+            queryLower.includes('shared') || extractedQuery.operatorSignals.includes('shared') ? 'shared' : 'union',
           minSupport: Math.max(1, Math.min(anchorIds.length, 2)),
           relationshipTypes: [],
           limit: 16,
@@ -199,7 +218,41 @@ export class ReplanningAgentService {
       });
     }
 
-    return nextSteps.slice(0, 2);
+    if (nextSteps.length <= 1) {
+      return nextSteps.slice(0, 2);
+    }
+
+    // LLM-first: the deterministic guards above already decided which operations are eligible;
+    // the LLM only picks which of those eligible operations to prioritize, never invents new ones.
+    // generateStructuredObject resolves undefined on any failure/unavailability, never throws.
+    const decision = await this.graphAgentLlmService.generateStructuredObject({
+      schema: REPLAN_DECISION_SCHEMA,
+      reasoningLevel: 'low',
+      functionId: 'graph-agent-replanning',
+      temperature: 0,
+      maxOutputTokens: 200,
+      system: GRAPH_AGENT_REPLANNING_SYSTEM_PROMPT,
+      prompt: [
+        `Query: ${query}`,
+        `Intent: primary=${intent.primary}, operation=${intent.operation}`,
+        `Validation reasons: ${graphValidation?.reasons?.join('; ') || 'none'}`,
+        `Requested type coverage: ${graphValidation?.requestedTypeCoverage ?? 'unknown'}`,
+        `Seed retention: ${graphValidation?.seedRetention ?? 'unknown'}`,
+        `Already attempted operations: ${[...attempted].join(', ') || 'none'}`,
+        `Eligible repair operations: ${nextSteps.map((step) => step.operation).join(', ')}`,
+      ].join('\n'),
+    });
+
+    const chosenOperations =
+      decision?.steps.filter((operation) => nextSteps.some((step) => step.operation === operation)) ?? [];
+    if (chosenOperations.length === 0) {
+      return nextSteps.slice(0, 2);
+    }
+
+    return chosenOperations
+      .map((operation) => nextSteps.find((step) => step.operation === operation))
+      .filter((step): step is RetrievalPlanStep => step !== undefined)
+      .slice(0, 2);
   }
 
   private pickAnchorIds(

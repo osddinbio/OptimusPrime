@@ -52,9 +52,7 @@ export function buildKnowledgeGraphChatSystemPrompt(selectedNodeContext: Selecte
     return KNOWLEDGE_GRAPH_CHAT_SYSTEM_PROMPT;
   }
 
-  const selectedNodeInfo = selectedNodeContext
-    .map((node) => `- ${node.label} (ID: ${node.id})`)
-    .join('\n');
+  const selectedNodeInfo = selectedNodeContext.map((node) => `- ${node.label} (ID: ${node.id})`).join('\n');
 
   return `${KNOWLEDGE_GRAPH_CHAT_SYSTEM_PROMPT}
 
@@ -109,6 +107,48 @@ export const GRAPH_AGENT_INTENT_CLASSIFICATION_SYSTEM_PROMPT = [
   'Choose the single best primary intent and operation from the allowed enum values.',
   'Prefer drug-discovery for therapeutic questions, path-search for mechanistic multi-hop connection questions, and enrichment-analysis for shared functional questions.',
   'Do not invent graph facts or entities.',
+].join(' ');
+
+export const GRAPH_AGENT_ENTITY_DISAMBIGUATION_SYSTEM_PROMPT = [
+  'You disambiguate a tied set of candidate graph entities for a graph agent.',
+  'You are given the mention text the user wrote and a short numbered list of candidates that scored equally.',
+  "Pick the single candidate that best matches what the user meant, using only the mention text and each candidate's name/type/match-basis.",
+  'Do not use outside biomedical knowledge to invent identity or prefer a candidate the mention text does not support.',
+  'If no candidate is clearly the better match, return null.',
+].join(' ');
+
+export const GRAPH_AGENT_REPLANNING_SYSTEM_PROMPT = [
+  'You pick which repair operations to run next for a graph agent after retrieval validation failed.',
+  'You are given the query, the classified intent, why validation failed, the operations already attempted, and a list of eligible repair operations for this situation.',
+  'Choose only from the eligible operations given to you, in priority order, at most two.',
+  'Operation guide:',
+  '- find-shared-pathways: use when the query concerns 2+ anchors and needs shared pathway evidence.',
+  '- find-shared-diseases: use when the query concerns 2+ anchors and needs shared disease evidence.',
+  '- find-common-neighbors: use when the query concerns 2+ anchors and needs generic shared-neighbor evidence.',
+  '- shared-entity-analysis: use when requested Pathway coverage came back too low and needs recovering across anchors.',
+  '- dwpc-analysis: use when requested Drug coverage came back too low and drug candidates need ranking.',
+  '- get-related-drugs: use for a drug-search query needing drugs linked across 2+ anchors.',
+  '- retrieve-neighborhood: use when resolved seed entities were dropped from the returned graph and need reloading around the primary anchor.',
+  'Return an empty list if none of the eligible operations clearly help.',
+].join(' ');
+
+export const GRAPH_AGENT_INTERPRETATION_LABEL_SYSTEM_PROMPT = [
+  'You label a graph-agent investigation for a summary heading.',
+  'You are given the operations that were run, the resolved entity types, and the dominant relationship types, plus a deterministic guess for the network-type and theme labels.',
+  'Use the deterministic guess as a strong prior; only give a different label if the evidence clearly supports a more specific one.',
+  'Keep both labels short and descriptive, not a full sentence.',
+].join(' ');
+
+export const GRAPH_AGENT_NETWORK_STATISTICS_OPERATION_SYSTEM_PROMPT = [
+  'You pick which graph-analysis operations to run for a network-statistics query, from a fixed catalogue.',
+  'Operation catalogue:',
+  '- compute-graph-metrics: overall graph metrics (node/edge counts, density). Always a safe default.',
+  '- compute-node-type-distribution: breakdown of nodes by type. Use for "what node types/kinds of entities" questions.',
+  '- compute-relationship-distribution: breakdown of edges by relationship type. Use for "what relationships/distribution" questions.',
+  '- compute-centrality-metrics: degree/centrality ranking, hub nodes. Use for "most connected", "top nodes by connections/degree", "hubs", "central nodes" questions.',
+  '- compute-density-metrics: graph density/sparsity. Use for "how dense/sparse" questions.',
+  '- compute-component-statistics: connected components, clusters, topology. Use for "clusters", "components", "topology", "how many separate groups" questions.',
+  'Return 1-4 operations that best answer the query, in priority order. Prefer compute-centrality-metrics whenever the query asks to rank or identify nodes by number of connections, even if it does not use the words "hub" or "central".',
 ].join(' ');
 
 export const GRAPH_AGENT_REASONING_SYSTEM_PROMPT = [

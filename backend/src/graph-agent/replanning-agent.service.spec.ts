@@ -10,7 +10,12 @@ import type {
   ResolvedEntity,
 } from './graph-agent.types';
 
-const service = new ReplanningAgentService();
+function buildService(llmResult: unknown) {
+  const graphAgentLlmService = { generateStructuredObject: async () => llmResult };
+  return new ReplanningAgentService(graphAgentLlmService as any);
+}
+
+const service = buildService(undefined);
 
 const graphContext: GraphContextResult = {
   activeAnchors: [{ id: 'als', label: 'ALS', nodeType: 'Disease' }],
@@ -100,7 +105,7 @@ const evidence: GraphEvidenceBundle = {
   },
 };
 
-test('replanner adds shared pathway recovery when validation says pathway coverage is missing', () => {
+test('replanner adds shared pathway recovery when validation says pathway coverage is missing', async () => {
   const intent: QueryIntentClassification = {
     primary: 'pathway-search',
     operation: 'pathway-search',
@@ -108,7 +113,7 @@ test('replanner adds shared pathway recovery when validation says pathway covera
     allowContextFallback: true,
   };
 
-  const plan = service.replan({
+  const plan = await service.replan({
     query: evidence.query,
     intent,
     graphContext,
@@ -130,4 +135,72 @@ test('replanner adds shared pathway recovery when validation says pathway covera
 
   assert.equal(plan[0]?.operation, 'shared-entity-analysis');
   assert.equal(plan[0]?.tool, 'sharedEntityAnalysis');
+});
+
+const twoAnchorGraphContext: GraphContextResult = {
+  ...graphContext,
+  activeAnchors: [
+    { id: 'als', label: 'ALS', nodeType: 'Disease' },
+    { id: 'sod1', label: 'SOD1', nodeType: 'Gene' },
+  ],
+};
+
+const twoAnchorResolvedEntities: ResolvedEntity[] = [
+  ...resolvedEntities,
+  {
+    id: 'sod1',
+    query: 'SOD1',
+    displayName: 'SOD1',
+    typeCode: 'Gene',
+    typeName: 'Gene',
+    confidence: 0.98,
+    matchedOn: ['displayName:exact'],
+    source: 'query',
+  },
+];
+
+function relationshipAnalysisParams() {
+  const intent: QueryIntentClassification = {
+    primary: 'relationship-analysis',
+    operation: 'path-search',
+    requestedEntityTypes: [],
+    allowContextFallback: true,
+  };
+
+  return {
+    query: 'How is ALS connected to SOD1?',
+    intent,
+    graphContext: twoAnchorGraphContext,
+    extractedQuery,
+    resolvedEntities: twoAnchorResolvedEntities,
+    state,
+    plan: [],
+    evidence,
+    graphValidation: {
+      passed: false,
+      seedRetention: false,
+      requestedTypeCoverage: 1,
+      connectedNodeCoverage: 1,
+      unrelatedNodeRatio: 0,
+      reasons: ['Resolved seed entities were not retained in the returned graph evidence.'],
+      repairHints: ['retry-from-seeds'],
+    },
+  };
+}
+
+test('replanner uses the LLM pick to prioritize among eligible repair operations', async () => {
+  const llmService = buildService({ steps: ['find-common-neighbors'] });
+  const plan = await llmService.replan(relationshipAnalysisParams());
+
+  assert.equal(plan.length, 1);
+  assert.equal(plan[0]?.operation, 'find-common-neighbors');
+});
+
+test('replanner falls back to the deterministic order when the LLM is unavailable', async () => {
+  const fallbackService = buildService(undefined);
+  const plan = await fallbackService.replan(relationshipAnalysisParams());
+
+  assert.equal(plan.length, 2);
+  assert.equal(plan[0]?.operation, 'find-shared-pathways');
+  assert.equal(plan[1]?.operation, 'find-shared-diseases');
 });

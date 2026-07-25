@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { z } from 'zod';
+import { GRAPH_AGENT_NETWORK_STATISTICS_OPERATION_SYSTEM_PROMPT } from '@/llm/system-prompts';
 import type {
   ConversationGraphState,
   ExtractedQuery,
@@ -12,9 +14,101 @@ import type {
 } from './graph-agent.types';
 import { compactRecord, createStepId } from './graph-agent.utils';
 import { buildMetaPathSequences } from './graph-reasoning.utils';
+import { GraphAgentLlmService } from './graph-agent-llm.service';
+
+const NETWORK_STATISTICS_OPERATION_VALUES = [
+  'compute-graph-metrics',
+  'compute-node-type-distribution',
+  'compute-relationship-distribution',
+  'compute-centrality-metrics',
+  'compute-density-metrics',
+  'compute-component-statistics',
+] as const;
+
+const NETWORK_STATISTICS_OPERATION_SCHEMA = z.object({
+  operations: z.array(z.enum(NETWORK_STATISTICS_OPERATION_VALUES)).min(1).max(4),
+});
+
+const NETWORK_STATISTICS_TOOL_BY_OPERATION: Record<
+  (typeof NETWORK_STATISTICS_OPERATION_VALUES)[number],
+  RetrievalPlanStep['tool']
+> = {
+  'compute-graph-metrics': 'computeGraphMetrics',
+  'compute-node-type-distribution': 'computeNodeTypeDistribution',
+  'compute-relationship-distribution': 'computeRelationshipDistribution',
+  'compute-centrality-metrics': 'computeCentralityMetrics',
+  'compute-density-metrics': 'computeDensityMetrics',
+  'compute-component-statistics': 'computeComponentStatistics',
+};
+
+const NETWORK_STATISTICS_DESCRIPTION_BY_OPERATION: Record<
+  (typeof NETWORK_STATISTICS_OPERATION_VALUES)[number],
+  string
+> = {
+  'compute-graph-metrics': 'Compute overall graph metrics',
+  'compute-node-type-distribution': 'Compute node-type distribution',
+  'compute-relationship-distribution': 'Compute relationship distribution',
+  'compute-centrality-metrics': 'Compute centrality and hub metrics',
+  'compute-density-metrics': 'Compute density metrics',
+  'compute-component-statistics': 'Compute component and topology statistics',
+};
 
 @Injectable()
 export class RetrievalPlanningAgentService {
+  constructor(private readonly graphAgentLlmService: GraphAgentLlmService) {}
+
+  // LLM-first refinement of the network-statistics family only (the family behind the reported
+  // "top genes by connections" misroute): plan() already decided this query is network-statistics
+  // and picked operations by regex; this only reconsiders *which* of the fixed 6 operations to run,
+  // never invents a different family or reaches for the ~80-operation catalogue used by other
+  // intents. generateStructuredObject resolves undefined on any failure/unavailability, never
+  // throws, so on no answer the deterministic operations plan() already built stand unchanged.
+  async refinePlanWithLlm(params: {
+    query: string;
+    intent: QueryIntentClassification;
+    plan: RetrievalPlanStep[];
+  }): Promise<RetrievalPlanStep[]> {
+    const { query, intent, plan } = params;
+    if (intent.operation !== 'network-statistics' || plan.length === 0) {
+      return plan;
+    }
+
+    const firstStep = plan[0]!;
+    const nodeIds = (firstStep.params.nodeIds as string[] | undefined) ?? [];
+    const edgeIds = (firstStep.params.edgeIds as string[] | undefined) ?? [];
+    const scopeLabel = firstStep.description.replace(/^.*\bfor the /, '').replace(/\.$/, '');
+    const deterministicOperations = plan.map((step) => step.operation);
+
+    const decision = await this.graphAgentLlmService.generateStructuredObject({
+      schema: NETWORK_STATISTICS_OPERATION_SCHEMA,
+      reasoningLevel: 'low',
+      functionId: 'graph-agent-retrieval-network-statistics',
+      temperature: 0,
+      maxOutputTokens: 200,
+      system: GRAPH_AGENT_NETWORK_STATISTICS_OPERATION_SYSTEM_PROMPT,
+      prompt: [
+        `Query: ${query}`,
+        `Deterministic operations picked by keyword match: ${deterministicOperations.join(', ')}`,
+      ].join('\n'),
+    });
+
+    if (!decision) {
+      return plan;
+    }
+
+    return decision.operations.map((operation) =>
+      this.createStep({
+        prefix: `network-statistics-${operation}`,
+        intent: 'network-statistics',
+        operation,
+        executor: 'graph-analysis',
+        tool: NETWORK_STATISTICS_TOOL_BY_OPERATION[operation],
+        description: `${NETWORK_STATISTICS_DESCRIPTION_BY_OPERATION[operation]} for the ${scopeLabel}.`,
+        params: { nodeIds, edgeIds },
+      }),
+    );
+  }
+
   plan(params: {
     query: string;
     queryRoute: QueryRoute;
@@ -465,7 +559,10 @@ export class RetrievalPlanningAgentService {
       }
     }
 
-    if ((queryRoute.category === 'GRAPH_QUERY' || queryRoute.category === 'MIXED_QUERY') && intent.operation === 'graph-summary') {
+    if (
+      (queryRoute.category === 'GRAPH_QUERY' || queryRoute.category === 'MIXED_QUERY') &&
+      intent.operation === 'graph-summary'
+    ) {
       if (graphAnalysisNodeIds.length > 0) {
         const steps: RetrievalPlanStep[] = [
           this.createStep({
@@ -654,15 +751,15 @@ export class RetrievalPlanningAgentService {
           operation: 'summarize-selected-nodes',
           executor: 'graph-analysis',
           tool: 'summarizeNodes',
-            description: `Summarize ${graphNodeIds.length} graph-selected node${graphNodeIds.length === 1 ? '' : 's'}.`,
-            params: {
-              nodeIds: graphNodeIds,
-              edgeIds: graphAnalysisEdgeIds,
-              selectedNodeCount: graphContext.graphScope.selectedNodeCount,
-              selectedEdgeCount: graphContext.graphScope.selectedEdgeCount,
-            },
-          }),
-        ];
+          description: `Summarize ${graphNodeIds.length} graph-selected node${graphNodeIds.length === 1 ? '' : 's'}.`,
+          params: {
+            nodeIds: graphNodeIds,
+            edgeIds: graphAnalysisEdgeIds,
+            selectedNodeCount: graphContext.graphScope.selectedNodeCount,
+            selectedEdgeCount: graphContext.graphScope.selectedEdgeCount,
+          },
+        }),
+      ];
     }
 
     if (intent.operation === 'path-search' && primary && secondary && primary.id !== secondary.id) {
@@ -1119,18 +1216,17 @@ export class RetrievalPlanningAgentService {
     if (normalized.includes('disease')) {
       return ['Disease'];
     }
-    if (normalized.includes('gene') || [...selectedTypes].every((type) => /(disease|phenotype|syndrome|disorder)/.test(type))) {
+    if (
+      normalized.includes('gene') ||
+      [...selectedTypes].every((type) => /(disease|phenotype|syndrome|disorder)/.test(type))
+    ) {
       return ['Gene', 'Protein'];
     }
 
     return [];
   }
 
-  private pickSharedEntityTitle(
-    query: string,
-    seedEntities: ResolvedEntity[],
-    intent: QueryIntentClassification,
-  ) {
+  private pickSharedEntityTitle(query: string, seedEntities: ResolvedEntity[], intent: QueryIntentClassification) {
     const targetTypes = this.pickSharedEntityTargetTypes(query, seedEntities, intent);
     if (targetTypes.includes('Pathway')) {
       return 'Shared pathways';
@@ -1781,8 +1877,7 @@ export class RetrievalPlanningAgentService {
     if (preferDiseaseContext) {
       const diseaseAnchor = contextAnchors.find(
         (entity) =>
-          entity.id !== primary.id &&
-          /(disease|phenotype|syndrome|disorder|drug|pathway)/i.test(entity.typeName),
+          entity.id !== primary.id && /(disease|phenotype|syndrome|disorder|drug|pathway)/i.test(entity.typeName),
       );
       if (diseaseAnchor) {
         return diseaseAnchor;
@@ -1791,9 +1886,7 @@ export class RetrievalPlanningAgentService {
 
     if (preferMechanisticContext) {
       const pathwayAnchor = contextAnchors.find(
-        (entity) =>
-          entity.id !== primary.id &&
-          /(pathway|disease|drug|phenotype|protein|gene)/i.test(entity.typeName),
+        (entity) => entity.id !== primary.id && /(pathway|disease|drug|phenotype|protein|gene)/i.test(entity.typeName),
       );
       if (pathwayAnchor) {
         return pathwayAnchor;
@@ -1862,10 +1955,9 @@ export class RetrievalPlanningAgentService {
   ) {
     const normalized = query.toLowerCase();
     const nodeTypes = new Set<string>(intent.requestedEntityTypes);
-    const requestedOutputs = [
-      ...(intent.requestedOutputs ?? []),
-      ...(extractedQuery?.requestedOutputs ?? []),
-    ].map((value) => value.toLowerCase());
+    const requestedOutputs = [...(intent.requestedOutputs ?? []), ...(extractedQuery?.requestedOutputs ?? [])].map(
+      (value) => value.toLowerCase(),
+    );
 
     for (const entity of resolvedEntities) {
       if (entity.typeName) {
@@ -1970,11 +2062,7 @@ export class RetrievalPlanningAgentService {
     return [...inferredTypes];
   }
 
-  private sampleVisibleSeedNodeIds(
-    visibleNodes: GraphContextResult['visibleNodes'],
-    salt: string,
-    limit: number,
-  ) {
+  private sampleVisibleSeedNodeIds(visibleNodes: GraphContextResult['visibleNodes'], salt: string, limit: number) {
     return visibleNodes
       .map((node) => ({
         id: node.id,
@@ -1996,14 +2084,12 @@ export class RetrievalPlanningAgentService {
   private pickRelationshipTypes(query: string, intent: QueryIntentClassification, extractedQuery: ExtractedQuery) {
     const normalized = query.toLowerCase();
     const relationshipTypes = new Set<string>();
-    const constraints = [
-      ...(intent.constraints ?? []),
-      ...extractedQuery.constraints,
-    ].map((value) => value.toLowerCase());
-    const requestedOutputs = [
-      ...(intent.requestedOutputs ?? []),
-      ...extractedQuery.requestedOutputs,
-    ].map((value) => value.toLowerCase());
+    const constraints = [...(intent.constraints ?? []), ...extractedQuery.constraints].map((value) =>
+      value.toLowerCase(),
+    );
+    const requestedOutputs = [...(intent.requestedOutputs ?? []), ...extractedQuery.requestedOutputs].map((value) =>
+      value.toLowerCase(),
+    );
 
     if (intent.operation === 'drug-search') {
       ['TARGETS', 'TARGET_OF', 'ASSOCIATED_WITH', 'TREATS', 'INDICATED_FOR'].forEach((type) =>
@@ -2018,23 +2104,17 @@ export class RetrievalPlanningAgentService {
     }
 
     if (normalized.includes('pathway')) {
-      ['INVOLVED_IN', 'PART_OF', 'ASSOCIATED_WITH', 'PARTICIPATES_IN'].forEach((type) =>
-        relationshipTypes.add(type),
-      );
+      ['INVOLVED_IN', 'PART_OF', 'ASSOCIATED_WITH', 'PARTICIPATES_IN'].forEach((type) => relationshipTypes.add(type));
     }
 
     if (normalized.includes('target')) {
-      ['TARGETS', 'TARGET_OF', 'INTERACTS_WITH', 'ASSOCIATED_WITH'].forEach((type) =>
-        relationshipTypes.add(type),
-      );
+      ['TARGETS', 'TARGET_OF', 'INTERACTS_WITH', 'ASSOCIATED_WITH'].forEach((type) => relationshipTypes.add(type));
     }
     if (
       normalized.includes('approved') ||
       constraints.some((value) => value.includes('approved') || value.includes('fda'))
     ) {
-      ['APPROVED_FOR', 'INDICATED_FOR', 'TREATS', 'HAS_INDICATION'].forEach((type) =>
-        relationshipTypes.add(type),
-      );
+      ['APPROVED_FOR', 'INDICATED_FOR', 'TREATS', 'HAS_INDICATION'].forEach((type) => relationshipTypes.add(type));
     }
     if (requestedOutputs.some((value) => value.includes('pathway') || value.includes('process'))) {
       ['PARTICIPATES_IN', 'INVOLVED_IN', 'PART_OF'].forEach((type) => relationshipTypes.add(type));
@@ -2098,11 +2178,7 @@ export class RetrievalPlanningAgentService {
     return score;
   }
 
-  private pickSeedEntities(
-    explicitEntities: ResolvedEntity[],
-    extractedQuery: ExtractedQuery,
-    queryRoute: QueryRoute,
-  ) {
+  private pickSeedEntities(explicitEntities: ResolvedEntity[], extractedQuery: ExtractedQuery, queryRoute: QueryRoute) {
     const selectedEntities = explicitEntities.filter((entity) => entity.source === 'selected');
 
     if (
@@ -2194,7 +2270,10 @@ export class RetrievalPlanningAgentService {
       return {
         operation: 'build-multi-entity-network' as const,
         tool: 'buildMultiEntityNetwork' as const,
-        description: `Build a compact network spanning ${entities.slice(0, 4).map((entity) => entity.displayName).join(', ')}.`,
+        description: `Build a compact network spanning ${entities
+          .slice(0, 4)
+          .map((entity) => entity.displayName)
+          .join(', ')}.`,
       };
     }
 
@@ -2211,7 +2290,12 @@ export class RetrievalPlanningAgentService {
       };
     }
 
-    if (primary && (intent.operation === 'drug-search' || intent.operation === 'drug-indications' || intent.primary === 'drug-discovery')) {
+    if (
+      primary &&
+      (intent.operation === 'drug-search' ||
+        intent.operation === 'drug-indications' ||
+        intent.primary === 'drug-discovery')
+    ) {
       return {
         operation: 'build-drug-network' as const,
         tool: 'buildDrugNetwork' as const,
@@ -2242,10 +2326,9 @@ export class RetrievalPlanningAgentService {
     return {
       operation: 'discover-graph' as const,
       tool: 'discoverGraph' as const,
-      description:
-        primary
-          ? `Discover a compact graph around ${primary.displayName}.`
-          : 'Discover a compact graph from the resolved query entities.',
+      description: primary
+        ? `Discover a compact graph around ${primary.displayName}.`
+        : 'Discover a compact graph from the resolved query entities.',
     };
   }
 

@@ -1,23 +1,53 @@
 import { Injectable } from '@nestjs/common';
-import type {
-  GraphContextResult,
-  GraphEvidenceBundle,
-  GraphInterpretation,
-  ResolvedEntity,
-} from './graph-agent.types';
+import { z } from 'zod';
+import { GRAPH_AGENT_INTERPRETATION_LABEL_SYSTEM_PROMPT } from '@/llm/system-prompts';
+import type { GraphContextResult, GraphEvidenceBundle, GraphInterpretation, ResolvedEntity } from './graph-agent.types';
+import { GraphAgentLlmService } from './graph-agent-llm.service';
+
+const INTERPRETATION_LABEL_SCHEMA = z.object({
+  networkType: z.string().max(60),
+  theme: z.string().max(80),
+});
 
 @Injectable()
 export class GraphInterpretationService {
-  interpret(params: {
+  constructor(private readonly graphAgentLlmService: GraphAgentLlmService) {}
+
+  async interpret(params: {
     evidence: GraphEvidenceBundle;
     graphContext: GraphContextResult;
     resolvedEntities: ResolvedEntity[];
-  }): GraphInterpretation {
+  }): Promise<GraphInterpretation> {
     const { evidence, graphContext, resolvedEntities } = params;
     const dominantConcepts = this.pickDominantConcepts(evidence, resolvedEntities);
     const dominantRelationships = this.pickDominantRelationships(evidence);
-    const networkType = this.pickNetworkType(evidence, graphContext, resolvedEntities);
-    const theme = this.pickTheme(evidence, dominantConcepts, dominantRelationships, networkType);
+    const deterministicNetworkType = this.pickNetworkType(evidence, graphContext, resolvedEntities);
+    const deterministicTheme = this.pickTheme(
+      evidence,
+      dominantConcepts,
+      dominantRelationships,
+      deterministicNetworkType,
+    );
+
+    // LLM-first: generateStructuredObject resolves undefined on any failure/unavailability, never
+    // throws, so on no answer this keeps the deterministic labels exactly as computed above.
+    const labelDecision = await this.graphAgentLlmService.generateStructuredObject({
+      schema: INTERPRETATION_LABEL_SCHEMA,
+      reasoningLevel: 'low',
+      functionId: 'graph-agent-interpretation-label',
+      temperature: 0.1,
+      maxOutputTokens: 150,
+      system: GRAPH_AGENT_INTERPRETATION_LABEL_SYSTEM_PROMPT,
+      prompt: [
+        `Operations run: ${evidence.plan.map((step) => step.operation).join(', ') || 'none'}`,
+        `Resolved entity types: ${resolvedEntities.map((entity) => entity.typeName).join(', ') || 'none'}`,
+        `Dominant relationships: ${dominantRelationships.join(', ') || 'none'}`,
+        `Deterministic guess: networkType=${deterministicNetworkType}, theme=${deterministicTheme}`,
+      ].join('\n'),
+    });
+
+    const networkType = labelDecision?.networkType || deterministicNetworkType;
+    const theme = labelDecision?.theme || deterministicTheme;
 
     return {
       theme,
@@ -37,10 +67,7 @@ export class GraphInterpretationService {
     };
   }
 
-  private pickDominantConcepts(
-    evidence: GraphEvidenceBundle,
-    resolvedEntities: ResolvedEntity[],
-  ) {
+  private pickDominantConcepts(evidence: GraphEvidenceBundle, resolvedEntities: ResolvedEntity[]) {
     const concepts = new Set<string>();
 
     for (const entity of resolvedEntities.slice(0, 6)) {
@@ -102,7 +129,10 @@ export class GraphInterpretationService {
     if (lowerOperations.some((operation) => operation.includes('drug'))) {
       return 'Drug-target graph module';
     }
-    if (typeNames.some((type) => /disease|phenotype/.test(type)) && typeNames.some((type) => /gene|protein/.test(type))) {
+    if (
+      typeNames.some((type) => /disease|phenotype/.test(type)) &&
+      typeNames.some((type) => /gene|protein/.test(type))
+    ) {
       return 'Disease-gene graph module';
     }
     if (graphContext.graphScope.mode === 'selection') {

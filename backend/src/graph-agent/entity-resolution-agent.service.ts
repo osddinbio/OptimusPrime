@@ -1,17 +1,32 @@
 import { Injectable } from '@nestjs/common';
+import { z } from 'zod';
 import { OptimusKgService, type OptimusResolutionCandidate } from '@/optimuskg/optimuskg.service';
+import { GRAPH_AGENT_ENTITY_DISAMBIGUATION_SYSTEM_PROMPT } from '@/llm/system-prompts';
 import type { ExtractedConcept, ExtractedMention, ResolvedEntity } from './graph-agent.types';
 import { matchesType } from './graph-agent.utils';
+import { GraphAgentLlmService } from './graph-agent-llm.service';
 
 type ResolutionStage = NonNullable<ResolvedEntity['resolutionStage']>;
 
 const STAGED_RESOLUTION_ORDER: ResolutionStage[] = ['exact', 'alias', 'synonym', 'identifier', 'semantic'];
 
+const ENTITY_DISAMBIGUATION_SCHEMA = z.object({
+  selectedCandidateId: z.string().nullable(),
+  confidence: z.enum(['low', 'medium', 'high']),
+});
+
 @Injectable()
 export class EntityResolutionAgentService {
-  constructor(private readonly optimusKgService: OptimusKgService) {}
+  constructor(
+    private readonly optimusKgService: OptimusKgService,
+    private readonly graphAgentLlmService: GraphAgentLlmService,
+  ) {}
 
-  async findEntityCandidates(query: string, typeHints: string[] = [], limit = 8): Promise<OptimusResolutionCandidate[]> {
+  async findEntityCandidates(
+    query: string,
+    typeHints: string[] = [],
+    limit = 8,
+  ): Promise<OptimusResolutionCandidate[]> {
     const candidates = await this.optimusKgService.resolveNodes(
       this.buildSearchVariants(query, typeHints),
       Math.max(1, Math.min(25, Math.trunc(limit))),
@@ -27,10 +42,7 @@ export class EntityResolutionAgentService {
     return [...deduped.values()].slice(0, Math.max(1, Math.trunc(limit)));
   }
 
-  async resolveEntities(
-    mentions: ExtractedMention[],
-    concepts: ExtractedConcept[] = [],
-  ): Promise<ResolvedEntity[]> {
+  async resolveEntities(mentions: ExtractedMention[], concepts: ExtractedConcept[] = []): Promise<ResolvedEntity[]> {
     const resolved: ResolvedEntity[] = [];
 
     for (const mention of mentions) {
@@ -71,7 +83,7 @@ export class EntityResolutionAgentService {
 
     for (const stage of STAGED_RESOLUTION_ORDER) {
       const stagedCandidates = rankedCandidates.filter((candidate) => this.classifyStage(candidate) === stage);
-      const best = this.pickBestCandidate(mention.text, stagedCandidates, {
+      const best = await this.pickBestCandidate(mention.text, stagedCandidates, {
         allowWeakContains: stage === 'semantic',
       });
       if (!best) {
@@ -87,7 +99,7 @@ export class EntityResolutionAgentService {
   private async resolveConcept(concept: ExtractedConcept): Promise<ResolvedEntity | null> {
     const candidates = await this.searchCandidatesForConcept(concept);
     const semanticCandidates = candidates.filter((candidate) => this.classifyStage(candidate) === 'semantic');
-    const best = this.pickBestCandidate(concept.text, semanticCandidates, { allowWeakContains: true });
+    const best = await this.pickBestCandidate(concept.text, semanticCandidates, { allowWeakContains: true });
     if (!best) {
       return null;
     }
@@ -103,17 +115,19 @@ export class EntityResolutionAgentService {
     conceptConfidence?: number,
   ): ResolvedEntity {
     const aliases = Array.from(new Set(candidate.aliases.filter((value) => value.trim().length > 0))).slice(0, 12);
-    const identifiers = Array.from(new Set(candidate.sourceIds.filter((value) => value.trim().length > 0))).slice(0, 12);
-    const sourceNames = Array.from(new Set(candidate.sourceNames.filter((value) => value.trim().length > 0))).slice(0, 12);
+    const identifiers = Array.from(new Set(candidate.sourceIds.filter((value) => value.trim().length > 0))).slice(
+      0,
+      12,
+    );
+    const sourceNames = Array.from(new Set(candidate.sourceNames.filter((value) => value.trim().length > 0))).slice(
+      0,
+      12,
+    );
     const seedTerms = Array.from(
       new Set(
-        [
-          candidate.displayName,
-          candidate.symbol,
-          ...aliases,
-          ...identifiers,
-          ...sourceNames,
-        ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0),
+        [candidate.displayName, candidate.symbol, ...aliases, ...identifiers, ...sourceNames].filter(
+          (value): value is string => typeof value === 'string' && value.trim().length > 0,
+        ),
       ),
     ).slice(0, 20);
 
@@ -172,7 +186,8 @@ export class EntityResolutionAgentService {
       /\s+(?:gene|protein|drug|pathway|disease|syndrome|disorder|phenotype|guideline)s?\b/gi,
       '',
     );
-    const normalizedCore = withoutTrailingEntityClass.trim().length > 0 ? withoutTrailingEntityClass : withoutGenericLead;
+    const normalizedCore =
+      withoutTrailingEntityClass.trim().length > 0 ? withoutTrailingEntityClass : withoutGenericLead;
 
     variants.add(normalizedWhitespace);
     variants.add(withoutGenericLead);
@@ -213,7 +228,11 @@ export class EntityResolutionAgentService {
       return 'alias';
     }
 
-    if (candidate.matchedOn.some((match) => ['sourceName:exact', 'alias:contains', 'displayName:contains'].includes(match))) {
+    if (
+      candidate.matchedOn.some((match) =>
+        ['sourceName:exact', 'alias:contains', 'displayName:contains'].includes(match),
+      )
+    ) {
       return 'synonym';
     }
 
@@ -224,7 +243,7 @@ export class EntityResolutionAgentService {
     return 'semantic';
   }
 
-  private pickBestCandidate(
+  private async pickBestCandidate(
     mentionText: string,
     candidates: OptimusResolutionCandidate[],
     options: {
@@ -255,10 +274,37 @@ export class EntityResolutionAgentService {
       Math.abs(best.score - second.score) <= 8 &&
       this.matchPriority(best) === this.matchPriority(second)
     ) {
-      return null;
+      return this.disambiguateTie(mentionText, [best, second]);
     }
 
     return best;
+  }
+
+  // LLM-first tie-break: generateStructuredObject resolves undefined on any failure/unavailability,
+  // never throws, so on no answer this keeps today's behavior of leaving the mention unresolved.
+  private async disambiguateTie(mentionText: string, tied: OptimusResolutionCandidate[]) {
+    const candidateList = tied
+      .map(
+        (candidate, index) =>
+          `${index + 1}. id=${candidate.id} name=${candidate.displayName} type=${candidate.typeName} matchedOn=${candidate.matchedOn.join(',')}`,
+      )
+      .join('\n');
+
+    const decision = await this.graphAgentLlmService.generateStructuredObject({
+      schema: ENTITY_DISAMBIGUATION_SCHEMA,
+      reasoningLevel: 'low',
+      functionId: 'graph-agent-entity-disambiguation',
+      temperature: 0,
+      maxOutputTokens: 150,
+      system: GRAPH_AGENT_ENTITY_DISAMBIGUATION_SYSTEM_PROMPT,
+      prompt: [`Mention text: ${mentionText}`, 'Tied candidates:', candidateList].join('\n'),
+    });
+
+    if (!decision?.selectedCandidateId) {
+      return null;
+    }
+
+    return tied.find((candidate) => candidate.id === decision.selectedCandidateId) ?? null;
   }
 
   private scoreConfidence(candidate: OptimusResolutionCandidate, stage: ResolutionStage) {

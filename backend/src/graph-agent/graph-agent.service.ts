@@ -34,7 +34,7 @@ import {
 import { IntentAgentService } from './intent-agent.service';
 import { ReasoningAgentService } from './reasoning-agent.service';
 import { RetrievalPlanningAgentService } from './retrieval-planning-agent.service';
-import type { GraphEvidenceBundle, RetrievalPlanStep } from './graph-agent.types';
+import type { GraphEvidenceBundle } from './graph-agent.types';
 import { QueryRouterService } from './query-router.service';
 import { QueryDecompositionAgentService } from './query-decomposition-agent.service';
 import { ReplanningAgentService } from './replanning-agent.service';
@@ -352,7 +352,9 @@ export class GraphAgentService {
           }));
         this.writeDebugStep(debugCtx, writer, {
           stage: 'intent',
-          title: intent.llmAssisted ? 'Hybrid intent classification completed' : 'Deterministic intent classification completed',
+          title: intent.llmAssisted
+            ? 'Hybrid intent classification completed'
+            : 'Deterministic intent classification completed',
           status: 'success',
           summary: `Selected ${intent.primary} / ${intent.operation} as the execution path.`,
           details: {
@@ -372,8 +374,8 @@ export class GraphAgentService {
                   `Primary intent: ${intent.primary}`,
                   `Operation: ${intent.operation}`,
                   ...intent.requestedEntityTypes.map((type) => `Requested entity type: ${type}`),
-                  ...((intent.constraints ?? []).map((constraint) => `Constraint: ${constraint}`)),
-                  ...((intent.requestedOutputs ?? []).map((output) => `Requested output: ${output}`)),
+                  ...(intent.constraints ?? []).map((constraint) => `Constraint: ${constraint}`),
+                  ...(intent.requestedOutputs ?? []).map((output) => `Requested output: ${output}`),
                 ],
               }
             : undefined,
@@ -519,11 +521,7 @@ export class GraphAgentService {
           graphContext.selectedNodes.length > 0 ? graphContext.selectedNodes : graphContext.visibleNodes,
         );
 
-        if (
-          !clarificationResolution &&
-          queryRoute.requiresEntityResolution &&
-          localResolution.ambiguous.length > 0
-        ) {
+        if (!clarificationResolution && queryRoute.requiresEntityResolution && localResolution.ambiguous.length > 0) {
           this.writeDebugStep(debugCtx, writer, {
             stage: 'clarification',
             title: 'Visible graph ambiguity detected',
@@ -649,8 +647,10 @@ export class GraphAgentService {
         );
         // Known graph-wide operations only ever consume graphContext's selected/visible scope,
         // never a resolved entity anchor - skip the Neo4j resolution round-trip entirely for them.
-        const skipsResolutionForGraphWideOp =
-          shouldSkipResolutionForGraphWideOperation(queryRoute.category, intent.operation);
+        const skipsResolutionForGraphWideOp = shouldSkipResolutionForGraphWideOperation(
+          queryRoute.category,
+          intent.operation,
+        );
         const shouldResolveEntities = queryRoute.requiresEntityResolution && !skipsResolutionForGraphWideOp;
         const resolvedQueryEntities = clarificationResolution?.resolvedEntities
           ? clarificationResolution.resolvedEntities
@@ -1007,6 +1007,11 @@ export class GraphAgentService {
           resolvedEntities,
           state: previousState,
         });
+        accumulatedPlan = await this.retrievalPlanningAgentService.refinePlanWithLlm({
+          query: effectiveQuery,
+          intent,
+          plan: accumulatedPlan,
+        });
         const accumulatedEvidence: GraphEvidenceItem[] = [...selectedEdgeEvidence];
         const accumulatedWarnings: string[] = [];
         const accumulatedGraphActions: GraphAction[] = [];
@@ -1091,7 +1096,7 @@ export class GraphAgentService {
             break;
           }
 
-          const replan = this.replanningAgentService.replan({
+          const replan = await this.replanningAgentService.replan({
             query: effectiveQuery,
             intent,
             graphContext,
@@ -1176,7 +1181,8 @@ export class GraphAgentService {
             stage: 'retrieval',
             title: 'Visible network fallback used',
             status: 'warning',
-            summary: 'Backend graph-summary retrieval returned no evidence, so the answer fell back to the visible frontend network snapshot.',
+            summary:
+              'Backend graph-summary retrieval returned no evidence, so the answer fell back to the visible frontend network snapshot.',
             details: {
               totalNodes: promptDto.networkContext.totalNodes,
               totalEdges: promptDto.networkContext.totalEdges,
@@ -1228,7 +1234,7 @@ export class GraphAgentService {
             state: nextState,
           },
         });
-        const graphInterpretation = this.graphInterpretationService.interpret({
+        const graphInterpretation = await this.graphInterpretationService.interpret({
           evidence: evidenceBundle,
           graphContext,
           resolvedEntities,
@@ -1285,16 +1291,14 @@ export class GraphAgentService {
             stage: 'answer',
             title: 'Reasoning model unavailable',
             status: 'warning',
-            summary: 'Fell back to the deterministic answer template because the reasoning stream could not be created.',
+            summary:
+              'Fell back to the deterministic answer template because the reasoning stream could not be created.',
             details: {
               model,
               evidenceItemCount: evidenceBundle.items.length,
             },
           });
-          this.writeText(
-            writer,
-            this.reasoningAgentService.createFallbackAnswer(effectiveQuery, evidenceBundle),
-          );
+          this.writeText(writer, this.reasoningAgentService.createFallbackAnswer(effectiveQuery, evidenceBundle));
           return;
         }
 
@@ -1350,8 +1354,7 @@ export class GraphAgentService {
         requiresEntityExtraction: false,
         requiresEntityResolution: false,
         requiresGraphContext: pendingClarification.kind === 'visible-graph-ambiguity',
-        preferredExecutor:
-          pendingClarification.pendingCategory === 'CYPHER_QUERY' ? 'cypher' : 'mixed',
+        preferredExecutor: pendingClarification.pendingCategory === 'CYPHER_QUERY' ? 'cypher' : 'mixed',
         reasons: ['resumed-pending-clarification'],
         signals: {
           hasGraphReference: pendingClarification.kind === 'visible-graph-ambiguity',
@@ -1371,10 +1374,7 @@ export class GraphAgentService {
         requestedOutputs: pendingClarification.extractedQuery.requestedOutputs,
         llmAssisted: pendingClarification.extractedQuery.llmAssisted ?? false,
       },
-      resolvedEntities: this.mergeResolvedEntityLists(
-        pendingClarification.resolvedEntities,
-        selectedCandidates,
-      ),
+      resolvedEntities: this.mergeResolvedEntityLists(pendingClarification.resolvedEntities, selectedCandidates),
     };
   }
 
@@ -1402,9 +1402,7 @@ export class GraphAgentService {
       candidates: ResolvedEntity[] | undefined;
     };
   }): PendingClarificationState | undefined {
-    const candidateEntities = (params.ambiguity.candidates ?? []).filter(
-      (candidate) => candidate.id.trim().length > 0,
-    );
+    const candidateEntities = (params.ambiguity.candidates ?? []).filter((candidate) => candidate.id.trim().length > 0);
     if (!params.ambiguity.mention.trim() || candidateEntities.length === 0) {
       return undefined;
     }
@@ -1439,10 +1437,7 @@ export class GraphAgentService {
       ...params.previousState,
       sessionId: params.sessionId,
       activeEntities: this.mergeActiveEntities(params.resolvedEntities, params.previousState.activeEntities),
-      resolvedNodeIds: [
-        ...params.resolvedEntities.map((entity) => entity.id),
-        ...params.previousState.resolvedNodeIds,
-      ],
+      resolvedNodeIds: [...params.resolvedEntities.map((entity) => entity.id), ...params.previousState.resolvedNodeIds],
       frontierNodeIds: [
         ...params.evidenceBundle.items.flatMap((item) => item.nodeIds),
         ...params.previousState.frontierNodeIds,
@@ -1561,15 +1556,12 @@ export class GraphAgentService {
 
   private serializeForLog(value: unknown) {
     try {
-      const serialized = JSON.stringify(
-        value,
-        (_key, candidate) => {
-          if (typeof candidate === 'string' && candidate.length > 600) {
-            return `${candidate.slice(0, 600)}...`;
-          }
-          return candidate;
-        },
-      );
+      const serialized = JSON.stringify(value, (_key, candidate) => {
+        if (typeof candidate === 'string' && candidate.length > 600) {
+          return `${candidate.slice(0, 600)}...`;
+        }
+        return candidate;
+      });
       if (!serialized) {
         return '{}';
       }
@@ -1579,10 +1571,7 @@ export class GraphAgentService {
     }
   }
 
-  private createEmptyExtractedQuery(
-    query: string,
-    decomposition?: ExtractedQuery['decomposition'],
-  ): ExtractedQuery {
+  private createEmptyExtractedQuery(query: string, decomposition?: ExtractedQuery['decomposition']): ExtractedQuery {
     return {
       query,
       mentions: [],
@@ -1597,10 +1586,7 @@ export class GraphAgentService {
     };
   }
 
-  private getUnresolvedMentionTexts(
-    mentions: Array<{ text: string }>,
-    resolvedEntities: Array<{ query: string }>,
-  ) {
+  private getUnresolvedMentionTexts(mentions: Array<{ text: string }>, resolvedEntities: Array<{ query: string }>) {
     const resolvedMentionKeys = new Set(
       resolvedEntities.map((entity) => entity.query.trim().toLowerCase()).filter((value) => value.length > 0),
     );
@@ -1614,11 +1600,7 @@ export class GraphAgentService {
     );
   }
 
-  private shouldBlockOnUnresolvedMentions(
-    mentionCount: number,
-    operation: string,
-    unresolvedMentions: string[],
-  ) {
+  private shouldBlockOnUnresolvedMentions(mentionCount: number, operation: string, unresolvedMentions: string[]) {
     if (unresolvedMentions.length === 0) {
       return false;
     }
@@ -1759,7 +1741,10 @@ export class GraphAgentService {
       .trim()
       .toLowerCase()
       .replace(/\s+(gene|protein|drug|pathway|disease|syndrome|disorder|phenotype|guideline)s?\b/g, '')
-      .replace(/^(which|what|how|does|do|the|this|these|those|selected|connected|related|associated|linked|involved)\s+/g, '')
+      .replace(
+        /^(which|what|how|does|do|the|this|these|those|selected|connected|related|associated|linked|involved)\s+/g,
+        '',
+      )
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -1780,8 +1765,7 @@ export class GraphAgentService {
   }) {
     const { resolvedQueryEntities, selectedEntities, queryRoute } = params;
     const shouldIncludeSelected =
-      selectedEntities.length > 0 &&
-      (queryRoute.category === 'GRAPH_QUERY' || queryRoute.category === 'MIXED_QUERY');
+      selectedEntities.length > 0 && (queryRoute.category === 'GRAPH_QUERY' || queryRoute.category === 'MIXED_QUERY');
 
     const merged = new Map<string, ResolvedEntity>();
     const orderedEntities = shouldIncludeSelected
@@ -1811,7 +1795,11 @@ export class GraphAgentService {
         continue;
       }
 
-      const candidates = await this.entityResolutionAgentService.findEntityCandidates(mention.text, mention.typeHints, 6);
+      const candidates = await this.entityResolutionAgentService.findEntityCandidates(
+        mention.text,
+        mention.typeHints,
+        6,
+      );
       if (candidates.length > 1) {
         ambiguities.push({
           mention: mention.text,
@@ -1859,7 +1847,9 @@ export class GraphAgentService {
     const hasOnlyGenericConcepts =
       extractedQuery.mentions.length === 0 &&
       extractedQuery.concepts.length > 0 &&
-      extractedQuery.concepts.every((concept) => ['disease-area', 'entity-class', 'general'].includes(concept.category));
+      extractedQuery.concepts.every((concept) =>
+        ['disease-area', 'entity-class', 'general'].includes(concept.category),
+      );
     const lacksConcreteEntitySignal =
       extractedQuery.mentions.length === 0 &&
       !/\b[A-Z0-9-]{2,12}\b/.test(query) &&
@@ -2030,9 +2020,7 @@ export class GraphAgentService {
 
   private mergeUnique(primary: string[], secondary: string[]) {
     return Array.from(
-      new Set(
-        [...primary, ...secondary].map((value) => value.trim()).filter((value) => value.length > 0),
-      ),
+      new Set([...primary, ...secondary].map((value) => value.trim()).filter((value) => value.length > 0)),
     );
   }
 }
