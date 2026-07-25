@@ -51,14 +51,14 @@ const NETWORK_PRESETS: Record<
   expanded: {
     label: 'Expanded',
     description: 'Moderate multi-hop network',
-    radius: 2,
+    radius: 5,
     maxNodes: 500,
     degreeLimit: 18,
   },
   vast: {
     label: 'Vast',
     description: 'Large exploratory network',
-    radius: 3,
+    radius: 7,
     maxNodes: Number.MAX_SAFE_INTEGER,
     degreeLimit: Number.MAX_SAFE_INTEGER,
   },

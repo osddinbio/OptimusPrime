@@ -32,7 +32,6 @@ function parseNeo4jUri(uri?: string): { scheme: Neo4jScheme; host: string; port:
   }
 }
 
-
 @Module({
   imports: [
     LoggingModule,
@@ -49,6 +48,8 @@ function parseNeo4jUri(uri?: string): { scheme: Neo4jScheme; host: string; port:
         username: configService.get<string>('NEO4J_USERNAME', 'neo4j'),
         password: configService.get<string>('NEO4J_PASSWORD', ''),
         database: configService.get<string>('NEO4J_DATABASE', 'tbep'),
+        maxConnectionPoolSize: configService.get<number>('NEO4J_MAX_CONNECTION_POOL_SIZE', 100),
+        connectionAcquisitionTimeout: configService.get<number>('NEO4J_CONNECTION_ACQUISITION_TIMEOUT_MS', 60000),
       }),
       inject: [ConfigService],
     }),

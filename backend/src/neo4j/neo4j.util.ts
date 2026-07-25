@@ -5,6 +5,10 @@ export const createDriver = async (config: Neo4jConfig) => {
   return neo4j.driver(
     `${config.scheme}://${config.host}:${config.port}`,
     neo4j.auth.basic(config.username, config.password),
+    {
+      maxConnectionPoolSize: config.maxConnectionPoolSize,
+      connectionAcquisitionTimeout: config.connectionAcquisitionTimeout,
+    },
   );
 };
 

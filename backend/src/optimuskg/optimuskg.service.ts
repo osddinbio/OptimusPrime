@@ -81,8 +81,6 @@ export interface OptimusGraphStats {
 
 const FULLTEXT_INDEX = 'entitySearch';
 const MAX_SUBGRAPH_RADIUS = 3;
-const DEFAULT_SUBGRAPH_HARD_LIMIT = Number.MAX_SAFE_INTEGER;
-const DEFAULT_DEGREE_LIMIT = Number.MAX_SAFE_INTEGER;
 const FRONTIER_BATCH_LIMIT = 150;
 const CACHE_TTL_STATS_SECONDS = 300;
 const CACHE_TTL_RANDOM_SECONDS = 60;
@@ -169,19 +167,19 @@ function mapNode(node: Neo4jNode, degree = 0): OptimusNodeSummary {
     typeName: String(props.typeName),
     displayName: String(props.displayName),
     degree,
-      properties: compactProperties({
-        id: typeof props.id === 'string' ? props.id : undefined,
-        typeCode: typeof props.typeCode === 'string' ? props.typeCode : undefined,
-        typeName: typeof props.typeName === 'string' ? props.typeName : undefined,
-        ontologyCategory: typeof props.typeName === 'string' ? props.typeName : undefined,
-        name: typeof props.name === 'string' ? props.name : undefined,
-        symbol: typeof props.symbol === 'string' ? props.symbol : undefined,
-        approvalStatus: typeof props.approvalStatus === 'string' ? props.approvalStatus : undefined,
-        description: typeof props.description === 'string' ? props.description : undefined,
-        aliases: parseArray(props.searchTerms),
-        sourceIds: parseArray(props.sourceIds),
-        sourceNames: parseArray(props.sourceNames),
-        sourceDirect: parseArray(props.sourceDirect),
+    properties: compactProperties({
+      id: typeof props.id === 'string' ? props.id : undefined,
+      typeCode: typeof props.typeCode === 'string' ? props.typeCode : undefined,
+      typeName: typeof props.typeName === 'string' ? props.typeName : undefined,
+      ontologyCategory: typeof props.typeName === 'string' ? props.typeName : undefined,
+      name: typeof props.name === 'string' ? props.name : undefined,
+      symbol: typeof props.symbol === 'string' ? props.symbol : undefined,
+      approvalStatus: typeof props.approvalStatus === 'string' ? props.approvalStatus : undefined,
+      description: typeof props.description === 'string' ? props.description : undefined,
+      aliases: parseArray(props.searchTerms),
+      sourceIds: parseArray(props.sourceIds),
+      sourceNames: parseArray(props.sourceNames),
+      sourceDirect: parseArray(props.sourceDirect),
       sourceIndirect: parseArray(props.sourceIndirect),
       searchTerms: parseArray(props.searchTerms),
       extra: parseJsonRecord(props.extraJson),
@@ -215,6 +213,8 @@ export class OptimusKgService implements OnModuleInit {
   private readonly expansionQueryTimeoutMs: number;
   private readonly shortestPathQueryTimeoutMs: number;
   private readonly database: string;
+  private readonly maxSubgraphNodes: number;
+  private readonly maxSubgraphDegreeLimit: number;
 
   constructor(
     private readonly neo4jService: Neo4jService,
@@ -225,6 +225,8 @@ export class OptimusKgService implements OnModuleInit {
     this.expansionQueryTimeoutMs = this.readTimeout('OPTIMUSKG_EXPANSION_QUERY_TIMEOUT_MS', 120000);
     this.shortestPathQueryTimeoutMs = this.readTimeout('OPTIMUSKG_SHORTEST_PATH_TIMEOUT_MS', 30000);
     this.database = this.configService.get<string>('OPTIMUSKG_NEO4J_DATABASE', 'optimus');
+    this.maxSubgraphNodes = this.readTimeout('OPTIMUSKG_MAX_SUBGRAPH_NODES', 5000);
+    this.maxSubgraphDegreeLimit = this.readTimeout('OPTIMUSKG_MAX_DEGREE_LIMIT', 40);
   }
 
   async onModuleInit() {
@@ -303,7 +305,9 @@ export class OptimusKgService implements OnModuleInit {
       return false;
     }
 
-    return 'code' in error && String(error.code) === 'Neo.ClientError.Transaction.TransactionTimedOutClientConfiguration';
+    return (
+      'code' in error && String(error.code) === 'Neo.ClientError.Transaction.TransactionTimedOutClientConfiguration'
+    );
   }
 
   private getSession(mode: SessionMode = 'READ') {
@@ -317,7 +321,7 @@ export class OptimusKgService implements OnModuleInit {
   private async runExpansionStep(params: {
     session: ReturnType<Neo4jService['getSession']>;
     frontierBatch: string[];
-    centerNodeId: string;
+    centerNodeIds: string[];
     nodeTypes: string[];
     relationshipTypes: string[];
     perNodeLimit: number;
@@ -332,7 +336,10 @@ export class OptimusKgService implements OnModuleInit {
 
     if (initialFrontierBatch.length > MIN_FRONTIER_BATCH_LIMIT || initialPerNodeLimit > MIN_PER_NODE_LIMIT) {
       attempts.push({
-        frontierBatch: initialFrontierBatch.slice(0, Math.max(MIN_FRONTIER_BATCH_LIMIT, Math.ceil(initialFrontierBatch.length / 2))),
+        frontierBatch: initialFrontierBatch.slice(
+          0,
+          Math.max(MIN_FRONTIER_BATCH_LIMIT, Math.ceil(initialFrontierBatch.length / 2)),
+        ),
         perNodeLimit: Math.max(MIN_PER_NODE_LIMIT, Math.ceil(initialPerNodeLimit / 2)),
       });
     }
@@ -358,7 +365,7 @@ export class OptimusKgService implements OnModuleInit {
                   size($nodeTypes) = 0
                   OR target.typeName IN $nodeTypes
                   OR target.typeCode IN $nodeTypes
-                  OR target.id = $centerNodeId
+                  OR target.id IN $centerNodeIds
                 )
               RETURN rel, target
               ORDER BY coalesce(rel.score, 0) DESC, coalesce(target.displayName, target.id)
@@ -368,7 +375,7 @@ export class OptimusKgService implements OnModuleInit {
           `,
           {
             frontier: attempt.frontierBatch,
-            centerNodeId: params.centerNodeId,
+            centerNodeIds: params.centerNodeIds,
             nodeTypes: params.nodeTypes,
             relationshipTypes: params.relationshipTypes,
             perNodeLimit: neo4j.int(attempt.perNodeLimit),
@@ -381,8 +388,7 @@ export class OptimusKgService implements OnModuleInit {
           frontierBatchSize: attempt.frontierBatch.length,
           perNodeLimit: attempt.perNodeLimit,
           degraded:
-            attempt.frontierBatch.length < initialFrontierBatch.length ||
-            attempt.perNodeLimit < initialPerNodeLimit,
+            attempt.frontierBatch.length < initialFrontierBatch.length || attempt.perNodeLimit < initialPerNodeLimit,
         };
       } catch (error) {
         lastError = error;
@@ -526,7 +532,9 @@ export class OptimusKgService implements OnModuleInit {
     nodeTypes: string[] = [],
   ): Promise<OptimusResolutionCandidate[]> {
     const boundedLimit = clampInteger(limit, 1, 25);
-    const normalizedQueries = Array.from(new Set(queries.map(normalizeSearchInput).filter((value) => value.length > 0)));
+    const normalizedQueries = Array.from(
+      new Set(queries.map(normalizeSearchInput).filter((value) => value.length > 0)),
+    );
     const primaryQuery = normalizedQueries[0];
 
     if (!primaryQuery) {
@@ -620,7 +628,8 @@ export class OptimusKgService implements OnModuleInit {
           displayName: String(props.displayName),
           matchedOn: parseArray(record.get('matchedOn')),
           score: toNumber(record.get('score')),
-          description: (typeof props.description === 'string' && props.description) || extractFunctionDescription(props),
+          description:
+            (typeof props.description === 'string' && props.description) || extractFunctionDescription(props),
           symbol: typeof props.symbol === 'string' ? props.symbol : undefined,
           aliases: parseArray(props.searchTerms),
           sourceIds: parseArray(props.sourceIds),
@@ -666,7 +675,8 @@ export class OptimusKgService implements OnModuleInit {
             displayName: String(props.displayName),
             matchedOn: ['fulltext'],
             score: fulltextScore,
-            description: (typeof props.description === 'string' && props.description) || extractFunctionDescription(props),
+            description:
+              (typeof props.description === 'string' && props.description) || extractFunctionDescription(props),
             symbol: typeof props.symbol === 'string' ? props.symbol : undefined,
             aliases: parseArray(props.searchTerms),
             sourceIds: parseArray(props.sourceIds),
@@ -887,8 +897,7 @@ export class OptimusKgService implements OnModuleInit {
       const result = await session.run(
         `
           MATCH (n:Entity {id: $nodeId})
-          OPTIONAL MATCH (n)-[r]-()
-          RETURN n, count(r) AS degree
+          RETURN n, COUNT { (n)--() } AS degree
           LIMIT 1
         `,
         { nodeId },
@@ -917,8 +926,8 @@ export class OptimusKgService implements OnModuleInit {
   ): Promise<SerializedGraphPayload> {
     const session = this.getSession();
     const boundedRadius = clampInteger(radius, 1, MAX_SUBGRAPH_RADIUS);
-    const boundedDegreeLimit = clampInteger(degreeLimit, 1, DEFAULT_DEGREE_LIMIT);
-    const boundedMaxNodes = clampInteger(maxNodes, 1, DEFAULT_SUBGRAPH_HARD_LIMIT);
+    const boundedDegreeLimit = clampInteger(degreeLimit, 1, this.maxSubgraphDegreeLimit);
+    const boundedMaxNodes = clampInteger(maxNodes, 1, this.maxSubgraphNodes);
 
     try {
       const centerResult = await session.run(
@@ -957,7 +966,7 @@ export class OptimusKgService implements OnModuleInit {
         const expansionStep = await this.runExpansionStep({
           session,
           frontierBatch,
-          centerNodeId: nodeId,
+          centerNodeIds: [nodeId],
           nodeTypes,
           relationshipTypes,
           perNodeLimit: boundedDegreeLimit,
@@ -1004,8 +1013,7 @@ export class OptimusKgService implements OnModuleInit {
         `
           UNWIND $nodeIds AS candidateId
           MATCH (n:Entity {id: candidateId})
-          OPTIONAL MATCH (n)-[r]-()
-          RETURN n.id AS nodeId, count(r) AS degree
+          RETURN n.id AS nodeId, COUNT { (n)--() } AS degree
         `,
         {
           nodeIds: [...nodesById.keys()],
@@ -1017,7 +1025,9 @@ export class OptimusKgService implements OnModuleInit {
         degreeResult.records.map((record) => [String(record.get('nodeId')), toNumber(record.get('degree'))]),
       );
 
-      const nodes = [...nodesById.values()].map((node) => mapNode(node, degreeByNodeId.get(String(node.properties.id)) ?? 0));
+      const nodes = [...nodesById.values()].map((node) =>
+        mapNode(node, degreeByNodeId.get(String(node.properties.id)) ?? 0),
+      );
       const edges = [...edgesById.values()].filter((edge) => nodesById.has(edge.from) && nodesById.has(edge.to));
 
       return this.serializeGraph(nodes, edges, {
@@ -1038,65 +1048,145 @@ export class OptimusKgService implements OnModuleInit {
     relationshipTypes: string[] = [],
     nodeTypes: string[] = [],
   ): Promise<SerializedGraphPayload> {
-    const mergedNodes = new Map<string, OptimusNodeSummary>();
-    const mergedEdges = new Map<string, OptimusEdgeSummary>();
     const boundedNodeIds = Array.from(new Set(nodeIds.filter((nodeId) => nodeId.trim().length > 0)));
-    const boundedMaxNodes = clampInteger(maxNodes, 1, DEFAULT_SUBGRAPH_HARD_LIMIT);
-    const perSeedBudget =
-      boundedNodeIds.length > 0
-        ? Math.max(24, Math.min(boundedMaxNodes, Math.ceil(boundedMaxNodes / boundedNodeIds.length)))
-        : boundedMaxNodes;
-    let truncated = false;
+    const boundedRadius = clampInteger(hops, 1, MAX_SUBGRAPH_RADIUS);
+    const expansionSeedLimitApplied = nodeIds.length > boundedNodeIds.length;
 
-    const seedSubgraphs = await Promise.all(
-      boundedNodeIds.map((nodeId) => this.subgraph(nodeId, hops, perSeedBudget, degreeLimit, relationshipTypes, nodeTypes)),
-    );
-
-    for (const subgraph of seedSubgraphs) {
-      for (const node of subgraph.nodes) {
-        if (!mergedNodes.has(node.key) && mergedNodes.size >= boundedMaxNodes) {
-          truncated = true;
-          continue;
-        }
-
-        mergedNodes.set(node.key, {
-          id: node.key,
-          typeCode: String(node.attributes.typeCode ?? ''),
-          typeName: String(node.attributes.nodeType ?? ''),
-          displayName: String(node.attributes.label ?? node.key),
-          degree: toNumber(node.attributes.degree),
-          properties: node.attributes,
-        });
-      }
-
-      for (const edge of subgraph.edges) {
-        if (!mergedNodes.has(edge.source) || !mergedNodes.has(edge.target)) {
-          truncated = true;
-          continue;
-        }
-
-        mergedEdges.set(edge.key, {
-          id: edge.key,
-          from: edge.source,
-          to: edge.target,
-          relation: String(edge.attributes.relation ?? ''),
-          labelCode: String(edge.attributes.labelCode ?? ''),
-          undirected: Boolean(edge.undirected),
-          properties: edge.attributes,
-        });
-      }
-
-      if (subgraph.attributes.truncated === true) {
-        truncated = true;
-      }
+    if (boundedNodeIds.length === 0) {
+      return this.serializeGraph([], [], {
+        expandedFromNodeIds: [],
+        radius: boundedRadius,
+        expansionSeedLimitApplied,
+        truncated: false,
+      });
     }
 
-    return this.serializeGraph([...mergedNodes.values()], [...mergedEdges.values()], {
-      expandedFromNodeIds: boundedNodeIds,
-      radius: clampInteger(hops, 1, MAX_SUBGRAPH_RADIUS),
-      expansionSeedLimitApplied: nodeIds.length > boundedNodeIds.length,
-      truncated,
-    });
+    const boundedDegreeLimit = clampInteger(degreeLimit, 1, this.maxSubgraphDegreeLimit);
+    const boundedMaxNodes = clampInteger(maxNodes, 1, this.maxSubgraphNodes);
+    const session = this.getSession();
+
+    try {
+      const seedResult = await session.run(
+        `
+          UNWIND $nodeIds AS seedId
+          MATCH (center:Entity {id: seedId})
+          RETURN center
+        `,
+        { nodeIds: boundedNodeIds },
+      );
+
+      const nodesById = new Map<string, Neo4jNode>();
+      const edgesById = new Map<string, OptimusEdgeSummary>();
+      const visited = new Set<string>();
+      let frontier: string[] = [];
+      let truncated = false;
+
+      for (const record of seedResult.records) {
+        const center = record.get('center') as Neo4jNode;
+        const centerId = String(center.properties.id);
+        if (visited.has(centerId)) {
+          continue;
+        }
+        if (nodesById.size >= boundedMaxNodes) {
+          truncated = true;
+          continue;
+        }
+
+        nodesById.set(centerId, center);
+        visited.add(centerId);
+        frontier.push(centerId);
+      }
+
+      outer: for (let depth = 0; depth < boundedRadius && frontier.length > 0; depth += 1) {
+        if (nodesById.size >= boundedMaxNodes) {
+          truncated = true;
+          break;
+        }
+
+        const nextFrontier: string[] = [];
+        const nextFrontierSet = new Set<string>();
+
+        for (let offset = 0; offset < frontier.length; offset += FRONTIER_BATCH_LIMIT) {
+          if (nodesById.size >= boundedMaxNodes) {
+            truncated = true;
+            break outer;
+          }
+
+          const frontierBatch = frontier.slice(offset, offset + FRONTIER_BATCH_LIMIT);
+
+          const expansionStep = await this.runExpansionStep({
+            session,
+            frontierBatch,
+            centerNodeIds: boundedNodeIds,
+            nodeTypes,
+            relationshipTypes,
+            perNodeLimit: boundedDegreeLimit,
+          });
+          if (expansionStep.degraded) {
+            truncated = true;
+          }
+
+          for (const record of expansionStep.result.records) {
+            const source = record.get('source') as Neo4jNode;
+            const target = record.get('target') as Neo4jNode;
+            const relationship = record.get('rel') as Neo4jRelationship;
+            const targetId = String(target.properties.id);
+            const sourceId = String(source.properties.id);
+            nodesById.set(sourceId, source);
+
+            const edgeSummary = mapRelationship(relationship);
+            edgesById.set(edgeSummary.id, edgeSummary);
+
+            if (!nodesById.has(targetId)) {
+              if (nodesById.size >= boundedMaxNodes) {
+                truncated = true;
+                continue;
+              }
+
+              nodesById.set(targetId, target);
+            }
+
+            if (!visited.has(targetId) && !nextFrontierSet.has(targetId)) {
+              visited.add(targetId);
+              nextFrontierSet.add(targetId);
+              nextFrontier.push(targetId);
+            }
+          }
+        }
+
+        frontier = nextFrontier;
+      }
+
+      const degreeResult = await session.run(
+        `
+          UNWIND $nodeIds AS candidateId
+          MATCH (n:Entity {id: candidateId})
+          RETURN n.id AS nodeId, COUNT { (n)--() } AS degree
+        `,
+        {
+          nodeIds: [...nodesById.keys()],
+        },
+        { timeout: this.queryTimeoutMs },
+      );
+
+      const degreeByNodeId = new Map<string, number>(
+        degreeResult.records.map((record) => [String(record.get('nodeId')), toNumber(record.get('degree'))]),
+      );
+
+      const nodes = [...nodesById.values()].map((node) =>
+        mapNode(node, degreeByNodeId.get(String(node.properties.id)) ?? 0),
+      );
+      const edges = [...edgesById.values()].filter((edge) => nodesById.has(edge.from) && nodesById.has(edge.to));
+
+      return this.serializeGraph(nodes, edges, {
+        expandedFromNodeIds: boundedNodeIds,
+        radius: boundedRadius,
+        expansionSeedLimitApplied,
+        truncated,
+      });
+    } finally {
+      await this.releaseSession(session);
+    }
   }
 
   async shortestPath(
@@ -1177,8 +1267,7 @@ export class OptimusKgService implements OnModuleInit {
           nodeType: node.typeName,
           typeCode: node.typeCode,
           degree: node.degree,
-          description:
-            typeof node.properties.description === 'string' ? node.properties.description : undefined,
+          description: typeof node.properties.description === 'string' ? node.properties.description : undefined,
           ...node.properties,
         }),
       })),
