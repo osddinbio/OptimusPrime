@@ -1,5 +1,10 @@
 # Phase 1 Graph Reasoning Tools
 
+These are backend retrieval/analysis operations. `sharedEntityAnalysis` is exposed to the
+tool-calling model as the `findSharedEntities` tool (see `TOOLS.md`); `setAnalysis` and
+`meta-path-analysis` are not yet wrapped as model-facing tools, though the backend methods below
+still work and can be called directly or wrapped later the same way `findSharedEntities` was.
+
 ## `sharedEntityAnalysis`
 
 - Purpose: generic overlap analysis for diseases, genes, pathways, drugs, or any typed neighbor class
@@ -16,7 +21,8 @@
 
 ## `meta-path-analysis`
 
-- Purpose: reusable typed traversal planned from intent instead of hardcoded retrieval chains
+- Purpose: reusable typed traversal, callable directly with explicit type sequences instead of
+  hardcoded retrieval chains
 - Inputs: `startId`, `typeSequences`, `limit`
 - Output: ranked typed paths
 - Backend: `RetrievalOperationsService.traverseTypedPaths()`

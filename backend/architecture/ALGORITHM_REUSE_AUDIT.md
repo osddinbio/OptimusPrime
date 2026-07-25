@@ -192,15 +192,18 @@ To make DWPC and Path Finding callable by the backend graph-agent without duplic
 ## Recommendation For Graph-Agent Integration
 
 - `Leiden`
-  - planner operation: `community-analysis`
+  - retrieval operation: `community-analysis`, exposed to the model as the `detectCommunities` tool
+    (see `TOOLS.md`)
   - backend tool target: `GraphAlgorithmsService.runLeiden(...)`
   - only use once the active graph can be projected or materialized appropriately
 - `DWPC`
-  - planner operation: `dwpc-analysis`
+  - retrieval operation: `dwpc-analysis` - dispatched by `GraphRetrieverService` but not yet
+    exposed as its own model-facing tool (see `TOOLS.md`)
   - backend tool target: `GraphAlgorithmsService.runDwpc(...)`
   - requires shared pure module extraction and bounded graph materialization
 - `Path Finding`
-  - planner operation: `path-finding-analysis`
+  - retrieval operation: `path-analysis`, exposed to the model as the `findPath` tool
+    (see `TOOLS.md`)
   - backend tool target: `GraphAlgorithmsService.findPaths(...)`
   - requires shared pure module extraction and bounded graph materialization
 

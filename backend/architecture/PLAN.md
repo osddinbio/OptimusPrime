@@ -86,3 +86,40 @@
     across dozens of operation types, for benefit already captured more cheaply above
   - `ReplanningAgentService` is untouched - it already hand-builds its own plan steps from
     resolvedEntities/anchors independent of `.plan()`, strictly after the first resolution pass
+
+## Phase 5
+
+- Status: complete
+- Motivation: Phase 4's classification-stage tweaks did not fix the underlying class of bug -
+  every stage (routing, intent, retrieval-planning) had its own LLM-first call with its own regex/
+  enum fallback, and each fallback's vocabulary was independently incomplete. A query could route
+  wrong at any stage whenever that stage's LLM call didn't land, and no amount of patching
+  individual fallback vocabularies closes that off for good. The fix removes the fallback trees
+  instead of extending them, mirroring the simpler Normal-KG pipeline (`backend/src/llm/a.ts`):
+  one native tool-calling `streamText` call where the model itself picks which tool to run from
+  each tool's description/schema.
+- Completed in this slice:
+  - added `GraphAgentToolsService` (the tool catalogue, thin wrappers over the same
+    `GraphRetrieverService.executePlan` execution path the old pipeline used) and
+    `GraphAgentToolCallingService` (the orchestrator) behind a `pipelineMode` flag, validated
+    against the previously-failing query
+  - once validated, removed `graph-agent.service.ts` (the old orchestrator) and every service that
+    existed solely to serve it: `ClarificationAgentService`, `QueryDecompositionAgentService`,
+    `IntentAgentService`, `EntityExtractionService`, `EntityResolutionAgentService`,
+    `RetrievalPlanningAgentService`, `ReplanningAgentService`, `GraphValidationService`,
+    `GraphInterpretationService`, `ReasoningAgentService`, `FollowUpSuggestionService`, plus their
+    spec files and the `pipelineMode` flag/branch (the tool-calling path is now the only path)
+  - removed the system prompts and two small `graph-agent.utils.ts` helpers
+    (`shouldSkipResolutionForGraphWideOperation`, `applyIntentTypeHints`) that only backed the
+    removed stages
+- Kept unchanged: the tool catalogue's execution targets (`GraphRetrieverService`,
+  `GraphAnalysisService`, `RetrievalOperationsService`, `CypherAgentService`,
+  `GraphAlgorithmsService`, `GraphMaterializationService`), the Activity Timeline debug-step
+  mechanism, and the grounded-entity-ID evidence bundle (`EvidenceAgentService`)
+- Explicitly not done this slice (see `GRAPH_VALIDATION.md`, `REASONING.md`, `MEMORY.md`):
+  - no post-hoc grounding check that every node ID in the final answer came from a tool call this
+    turn (was scoped, not built)
+  - no graph-interpretation label (network-type/theme heading) or explicit confidence calibration
+  - `ConversationGraphState.memory` (semantic memory) is no longer written to by anything
+  - `dwpc-analysis` and the enrichment/drug-discovery/ontology operations are not yet exposed as
+    tools, though `GraphRetrieverService` can still execute them
