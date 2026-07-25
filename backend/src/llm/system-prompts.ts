@@ -110,6 +110,7 @@ Rules:
 - Infer intent from the user query, not from hidden graph state.
 - focusNodeTypes should reflect the node classes the user most directly asked for.
 - preferredExpansionTypes should bias the graph expansion order toward the most relevant node classes.
+- Always populate focusNodeTypes and preferredExpansionTypes with at least one relevant node type inferred from the query and entities - never leave them empty.
 - Do not invent unsupported biomedical facts or entities.
 - If the draft answer is incomplete or awkward, improve it while keeping it faithful to the query.
 - Entities and concepts are mandatory outputs. If the answer names genes, diseases, drugs, pathways, or biological mechanisms, return them explicitly.`;

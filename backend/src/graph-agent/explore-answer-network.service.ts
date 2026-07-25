@@ -462,7 +462,7 @@ export class ExploreAnswerNetworkService {
         answer,
         entities: [],
         concepts: [],
-        intent: this.inferHeuristicIntent(query, []),
+        intent: ExploreAnswerNetworkService.DEFAULT_EXPLORE_INTENT,
       });
     if (!normalizedAnswer) {
       throw new UnprocessableEntityException('A structured biomedical answer could not be generated for this query.');
@@ -500,7 +500,7 @@ export class ExploreAnswerNetworkService {
       return {
         biomedicalAnswer: finalAnswer,
         items: [],
-        intent: this.mergeIntent(finalAnswer.intent, this.inferHeuristicIntent(query, []), []),
+        intent: this.mergeIntent(finalAnswer.intent, []),
         metrics,
       };
     }
@@ -510,8 +510,7 @@ export class ExploreAnswerNetworkService {
       ...structuredItems,
       ...this.extractExplicitGeneItems(answer, structuredItems.length),
     ]);
-    const heuristicIntent = this.inferHeuristicIntent(query, llmItems);
-    const intent = this.mergeIntent(finalAnswer.intent, heuristicIntent, llmItems);
+    const intent = this.mergeIntent(finalAnswer.intent, llmItems);
 
     return {
       biomedicalAnswer: {
@@ -1641,19 +1640,20 @@ export class ExploreAnswerNetworkService {
     );
   }
 
+  private static readonly DEFAULT_EXPLORE_INTENT: ExploreIntent = {
+    primaryGoal: 'General Exploration',
+    focusNodeTypes: [],
+    preferredExpansionTypes: [],
+  };
+
   /**
    * LLM-first: the model's own structured intent (from runBiomedicalAnswerGeneration) is used as-is
-   * when it said anything at all. The regex heuristic below only fills in when the LLM intent is
-   * missing/empty - it used to always get unioned in on top of a good LLM classification, which let
-   * a stray keyword match inject a focus type the model never intended.
+   * whenever it said anything at all. Only total LLM failure (no intent at all) falls back to a
+   * static, non-classifying default rather than a keyword-matching classifier.
    */
-  private mergeIntent(
-    llmIntent: ExploreIntent | undefined,
-    heuristicIntent: ExploreIntent,
-    items: ExtractedItem[],
-  ): ExploreIntent {
+  private mergeIntent(llmIntent: ExploreIntent | undefined, items: ExtractedItem[]): ExploreIntent {
     const hasLlmIntent = Boolean(llmIntent && (llmIntent.focusNodeTypes.length > 0 || llmIntent.primaryGoal?.trim().length));
-    const base = hasLlmIntent ? llmIntent! : heuristicIntent;
+    const base = hasLlmIntent ? llmIntent! : ExploreAnswerNetworkService.DEFAULT_EXPLORE_INTENT;
 
     const focusNodeTypes = this.uniqueNodeTypes(base.focusNodeTypes).slice(0, 6);
     const preferredExpansionTypes = this.uniqueNodeTypes([...base.preferredExpansionTypes, ...focusNodeTypes]).slice(0, 8);
@@ -1666,62 +1666,6 @@ export class ExploreAnswerNetworkService {
       primaryGoal: base.primaryGoal,
       focusNodeTypes,
       preferredExpansionTypes,
-    };
-  }
-
-  private inferHeuristicIntent(query: string, items: ExtractedItem[]): ExploreIntent {
-    const normalizedQuery = query.toLowerCase();
-    const focusNodeTypes = new Set<SupportedNodeType>();
-
-    if (/\bgenes?\b|\bproteins?\b/.test(normalizedQuery)) {
-      focusNodeTypes.add('Gene');
-    }
-    if (/\bpathways?\b/.test(normalizedQuery)) {
-      focusNodeTypes.add('Pathway');
-    }
-    if (/\bbiological processes?\b|\bmechanisms?\b|\bmetabolism\b|\binflammation\b/.test(normalizedQuery)) {
-      focusNodeTypes.add('BiologicalProcess');
-    }
-    if (/\bdrugs?\b|\btherap(?:y|ies)\b/.test(normalizedQuery)) {
-      focusNodeTypes.add('Drug');
-    }
-    if (/\bphenotypes?\b|\bsymptoms?\b/.test(normalizedQuery)) {
-      focusNodeTypes.add('Phenotype');
-    }
-
-    const hasDiseaseSeed =
-      /\bdisease\b|\bdementia\b|\balzheimer(?:'s)?\b|\bparkinson(?:'s)?\b|\bcancer\b/.test(normalizedQuery) ||
-      items.some((item) => item.suggestedNodeType === 'Disease');
-    const preferredExpansionTypes = new Set<SupportedNodeType>();
-
-    if (hasDiseaseSeed) {
-      preferredExpansionTypes.add('Disease');
-    }
-    focusNodeTypes.forEach((type) => preferredExpansionTypes.add(type));
-    if (hasDiseaseSeed && !preferredExpansionTypes.has('Gene')) {
-      preferredExpansionTypes.add('Gene');
-    }
-    if (hasDiseaseSeed && !preferredExpansionTypes.has('Pathway')) {
-      preferredExpansionTypes.add('Pathway');
-    }
-    if (hasDiseaseSeed && !preferredExpansionTypes.has('BiologicalProcess')) {
-      preferredExpansionTypes.add('BiologicalProcess');
-    }
-
-    const primaryGoal = hasDiseaseSeed
-      ? 'Disease Exploration'
-      : focusNodeTypes.has('Drug')
-        ? 'Drug Discovery'
-        : focusNodeTypes.has('Pathway')
-          ? 'Pathway Exploration'
-          : focusNodeTypes.has('Gene')
-            ? 'Gene Exploration'
-            : 'General Exploration';
-
-    return {
-      primaryGoal,
-      focusNodeTypes: [...focusNodeTypes],
-      preferredExpansionTypes: [...preferredExpansionTypes],
     };
   }
 

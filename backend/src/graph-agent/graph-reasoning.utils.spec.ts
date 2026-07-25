@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMetaPathSequences, scoreGraphEvidence } from './graph-reasoning.utils';
+import { scoreGraphEvidence } from './graph-reasoning.utils';
 
 test('scoreGraphEvidence rewards stronger supported evidence', () => {
   const weak = scoreGraphEvidence({
@@ -40,16 +40,4 @@ test('scoreGraphEvidence favors support and connectivity over sparse score/prove
   });
 
   assert.ok(supportDriven > metadataDriven);
-});
-
-test('buildMetaPathSequences expands pathway and drug intents into reusable metapaths', () => {
-  const sequences = buildMetaPathSequences({
-    query: 'Find druggable pathways and therapeutic mechanisms for ALS',
-    requestedEntityTypes: ['Drug', 'Pathway'],
-    seedTypes: ['Disease'],
-  });
-
-  assert.ok(sequences.some((sequence) => sequence.join('>') === 'Gene>Drug'));
-  assert.ok(sequences.some((sequence) => sequence.join('>') === 'Gene>Pathway'));
-  assert.ok(sequences.some((sequence) => sequence.join('>') === 'Protein>BiologicalProcess>Drug'));
 });

@@ -44,62 +44,6 @@ export function scoreGraphEvidence(params: {
   return Number(Math.min(0.99, 0.32 + weighted * 0.62).toFixed(4));
 }
 
-export function buildMetaPathSequences(params: {
-  query: string;
-  requestedEntityTypes: string[];
-  seedTypes?: string[];
-}) {
-  const normalized = params.query.toLowerCase();
-  const requested = new Set(params.requestedEntityTypes.map((value) => value.toLowerCase()));
-  const seedTypes = new Set((params.seedTypes ?? []).map((value) => value.toLowerCase()));
-  const sequences: string[][] = [];
-
-  const add = (...sequence: string[]) => {
-    if (sequence.length === 0) {
-      return;
-    }
-    const key = sequence.join('>');
-    if (!sequences.some((existing) => existing.join('>') === key)) {
-      sequences.push(sequence);
-    }
-  };
-
-  const wantsDrug =
-    requested.has('drug') ||
-    /\bdrug\b|\bdruggable\b|\btherapeutic\b|\btarget\b|\bmechanism\b/.test(normalized);
-  const wantsPathway =
-    requested.has('pathway') ||
-    requested.has('biologicalprocess') ||
-    /\bpathway\b|\bprocess\b|\bmechanism\b/.test(normalized);
-  const diseaseAnchored =
-    [...seedTypes].some((type) => /(disease|phenotype|syndrome|disorder|dementia)/.test(type)) ||
-    /\bdisease\b|\bals\b|\bftd\b|\balzheimer\b|\bparkinson\b/.test(normalized);
-
-  if (wantsDrug) {
-    add('Gene', 'Drug');
-    add('Protein', 'Drug');
-    add('Gene', 'Pathway', 'Drug');
-    add('Protein', 'Pathway', 'Drug');
-    add('Gene', 'BiologicalProcess', 'Drug');
-    add('Protein', 'BiologicalProcess', 'Drug');
-  }
-
-  if (wantsPathway) {
-    add('Gene', 'Pathway');
-    add('Protein', 'Pathway');
-    add('Gene', 'BiologicalProcess');
-    add('Protein', 'BiologicalProcess');
-    add('Pathway');
-  }
-
-  if (diseaseAnchored && wantsDrug) {
-    add('Gene');
-    add('Protein');
-  }
-
-  return sequences.length > 0 ? sequences : [['Gene'], ['Protein'], ['Pathway']];
-}
-
 function clampUnit(value: number) {
   if (!Number.isFinite(value)) {
     return 0;

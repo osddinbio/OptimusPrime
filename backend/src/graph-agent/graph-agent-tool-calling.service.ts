@@ -89,7 +89,6 @@ export class GraphAgentToolCallingService {
         });
 
         const graphContext = this.graphContextAgentService.build({
-          query,
           queryRoute,
           selectedNodeContext: promptDto.selectedNodeContext ?? [],
           selectedEdgeContext: promptDto.selectedEdgeContext ?? [],

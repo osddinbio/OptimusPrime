@@ -8,72 +8,29 @@ import type {
   QueryRoute,
 } from './graph-agent.types';
 
-const SELECTION_REFERENCE_PATTERNS = [
-  /\bthis node\b/i,
-  /\bthese nodes\b/i,
-  /\bthis gene\b/i,
-  /\bthese genes\b/i,
-  /\bthis protein\b/i,
-  /\bthese proteins\b/i,
-  /\bthis disease\b/i,
-  /\bthese diseases\b/i,
-  /\bthis pathway\b/i,
-  /\bthese pathways\b/i,
-  /\bthis drug\b/i,
-  /\bthese drugs\b/i,
-  /\bselected nodes\b/i,
-  /\bselected graph\b/i,
-  /\bselected proteins\b/i,
-  /\bselected genes\b/i,
-  /\bthem\b/i,
-  /\bthose\b/i,
-];
-
-const EDGE_REFERENCE_PATTERNS = [
-  /\bthis edge\b/i,
-  /\bthese edges\b/i,
-  /\bthis relationship\b/i,
-  /\bthese relationships\b/i,
-  /\bselected edges\b/i,
-  /\bhighlighted edges\b/i,
-];
-
-const VISIBLE_GRAPH_PATTERNS = [
-  /\bcurrent graph\b/i,
-  /\bcurrent network\b/i,
-  /\bvisible graph\b/i,
-  /\bvisible network\b/i,
-  /\bthis graph\b/i,
-  /\bthe graph\b/i,
-  /\bthis network\b/i,
-  /\bthe network\b/i,
-  /\bthis subgraph\b/i,
-  /\bthe subgraph\b/i,
-];
-
 @Injectable()
 export class GraphContextAgentService {
   build(params: {
-    query: string;
     queryRoute: QueryRoute;
     selectedNodeContext: GraphSelectionNodeContext[];
     selectedEdgeContext: GraphSelectionEdgeContext[];
     networkContext?: GraphNetworkContext;
     state: ConversationGraphState;
   }): GraphContextResult {
-    const { query, queryRoute, selectedNodeContext, selectedEdgeContext, networkContext, state } = params;
+    const { queryRoute, selectedNodeContext, selectedEdgeContext, networkContext, state } = params;
     const selectedNodeTypes = Array.from(
       new Set(selectedNodeContext.map((node) => node.nodeType).filter((value): value is string => Boolean(value))),
     ).sort((a, b) => a.localeCompare(b));
     const selectedEdgeTypes = Array.from(
       new Set(selectedEdgeContext.map((edge) => edge.relation).filter((value): value is string => Boolean(value))),
     ).sort((a, b) => a.localeCompare(b));
+    // Sourced from the query router's own LLM classification (queryRoute.signals) instead of a
+    // second regex pass - one LLM call now serves both routing and anchor/scope decisions.
     const graphReferences = {
-      referencesSelection: SELECTION_REFERENCE_PATTERNS.some((pattern) => pattern.test(query)),
-      referencesNodes: /\bnodes?\b/i.test(query),
-      referencesEdges: EDGE_REFERENCE_PATTERNS.some((pattern) => pattern.test(query)),
-      referencesVisibleGraph: VISIBLE_GRAPH_PATTERNS.some((pattern) => pattern.test(query)),
-      referencesSessionGraph: /\bsession graph\b|\bprevious graph\b|\bprior graph\b/i.test(query),
+      referencesSelection: queryRoute.signals.hasGraphReference,
+      referencesNodes: queryRoute.signals.hasGraphReference,
+      referencesEdges: queryRoute.signals.referencesEdges,
+      referencesSessionGraph: queryRoute.signals.referencesSessionGraph,
     };
 
     const activeAnchors = this.pickActiveAnchors({

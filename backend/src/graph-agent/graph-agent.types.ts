@@ -123,6 +123,8 @@ export interface QueryRoute {
     hasCypherSignal: boolean;
     hasSelectionContext: boolean;
     hasDiscoveryTrigger: boolean;
+    referencesEdges: boolean;
+    referencesSessionGraph: boolean;
   };
 }
 
@@ -130,7 +132,6 @@ export interface GraphReferenceResolution {
   referencesSelection: boolean;
   referencesNodes: boolean;
   referencesEdges: boolean;
-  referencesVisibleGraph: boolean;
   referencesSessionGraph: boolean;
 }
 
