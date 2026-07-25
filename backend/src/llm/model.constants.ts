@@ -38,10 +38,10 @@ export const MODEL_DEFINITIONS = {
     isPremium: false,
     requiresApiKey: false,
   },
-  GPT_5_1_MINI: {
+  GPT_5_4_MINI: {
     provider: 'openai',
-    name: 'gpt-5.1-mini',
-    label: 'GPT-5.1 Mini',
+    name: 'gpt-5.4-mini',
+    label: 'GPT-5.4 Mini',
     chef: 'OpenAI',
     chefSlug: 'openai',
     providers: ['openai'],

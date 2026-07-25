@@ -173,8 +173,9 @@ export function UploadTab() {
           e.preventDefault();
           void handleUploadSubmit();
         }}
-        className='space-y-6'
+        className='flex flex-col h-full'
       >
+        <div className='overflow-y-auto min-h-0 shrink pr-2 flex flex-col gap-3 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]'>
         <div className='flex items-start justify-between gap-4'>
           <div className='space-y-1.5'>
             <Label htmlFor={uploadFileId} className='font-bold text-xl text-slate-800 tracking-tight'>
@@ -223,7 +224,7 @@ export function UploadTab() {
           {Object.entries(SUPPORTED_FORMATS).map(([key, item]) => (
             <div
               key={key}
-              className='flex flex-col justify-between space-y-3 bg-white p-4 rounded-lg border border-slate-200 shadow-xs'
+              className='flex flex-col gap-3 bg-white p-4 rounded-lg border border-slate-200 shadow-xs'
             >
               <div className='space-y-1.5'>
                 <div className='flex items-center justify-between'>
@@ -265,7 +266,9 @@ export function UploadTab() {
             </div>
           ))}
         </div>
+        </div>
 
+        <div className='flex justify-center pt-4 shrink-0'>
         <Button type='submit' className='relative w-full overflow-hidden font-semibold hover:opacity-90'>
           <AnimatedNetworkBackground
             className='pointer-events-none absolute inset-0 h-full w-full opacity-40'
@@ -283,6 +286,7 @@ export function UploadTab() {
             )}
           </span>
         </Button>
+        </div>
       </form>
 
       <PopUpTable

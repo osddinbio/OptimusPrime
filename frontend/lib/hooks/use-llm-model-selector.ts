@@ -49,10 +49,10 @@ const FALLBACK_MODELS: LlmModelOption[] = LLM_MODELS.map((entry) => ({
   providers: [...entry.providers],
 }));
 
-export function useLlmModelSelector() {
+export function useLlmModelSelector(initialModelId?: string) {
   const [availableModels, setAvailableModels] = React.useState<LlmModelOption[]>(FALLBACK_MODELS);
-  const [defaultModel, setDefaultModel] = React.useState<string>(FALLBACK_MODELS[0]?.id ?? '');
-  const [model, setModel] = React.useState<string>(FALLBACK_MODELS[0]?.id ?? '');
+  const [defaultModel, setDefaultModel] = React.useState<string>(initialModelId ?? FALLBACK_MODELS[0]?.id ?? '');
+  const [model, setModel] = React.useState<string>(initialModelId ?? FALLBACK_MODELS[0]?.id ?? '');
   const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
   const [apiDialogOpen, setApiDialogOpen] = React.useState(false);
   const [apiKeys, setApiKeys] = React.useState<Record<string, string>>({});

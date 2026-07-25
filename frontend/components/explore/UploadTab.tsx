@@ -17,7 +17,6 @@ import { NETWORK_STORAGE_KEYS } from '@/lib/interface/knowledge-graph';
 import { distinct, idbRequestToPromise, idbTransactionDone, openDB } from '@/lib/utils';
 import { detectUploadType } from '@/utils/filedetector';
 
-
 const uploadUrl = process.env.NEXT_GRAPH_UPLOAD_URL || 'http://localhost:8001/upload';
 const SUPPORTED_FORMATS = {
   network: {
@@ -215,16 +214,15 @@ export function UploadTab() {
           e.preventDefault();
           void handleUploadSubmit();
         }}
-        className='flex flex-col gap-3 h-full'
+        className='flex flex-col h-full'
       >
+        <div className='overflow-y-auto min-h-0 shrink pr-2 flex flex-col gap-5 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]'>
         <div className='flex items-start justify-between gap-4'>
           <div className='space-y-1'>
             <Label htmlFor={uploadFileId} className='font-bold text-lg text-slate-800 tracking-tight'>
               Upload Network or Knowledge Graph File
             </Label>
-            <p className='text-slate-500 text-[14px] leading-relaxed'>
-              
-            </p>
+            
           </div>
 
           <TooltipProvider>
@@ -260,11 +258,11 @@ export function UploadTab() {
           />
         </div>
 
-        <div className='grid grid-cols-1 md:grid-cols-2 gap-3 rounded-xl bg-slate-50 border p-3 flex-1 min-h-0 overflow-hidden'>
+        <div className='grid grid-cols-1 md:grid-cols-2 gap-3 rounded-xl bg-slate-50 border p-3'>
           {Object.entries(SUPPORTED_FORMATS).map(([key, item]) => (
             <div
               key={key}
-              className='flex flex-col justify-between space-y-2 bg-white p-3 rounded-lg border border-slate-200 shadow-xs h-full'
+              className='flex flex-col gap-2 bg-white p-3 rounded-lg border border-slate-200 shadow-xs'
             >
               <div className='space-y-1'>
                 <div className='flex items-center justify-between'>
@@ -306,7 +304,9 @@ export function UploadTab() {
             </div>
           ))}
         </div>
+        </div>
 
+        <div className='flex justify-center pt-2 shrink-0'>
         <Button type='submit' className='relative w-full overflow-hidden font-semibold hover:opacity-90' disabled={loading}>
           <AnimatedNetworkBackground
             className='pointer-events-none absolute inset-0 h-full w-full opacity-40'
@@ -324,6 +324,7 @@ export function UploadTab() {
             )}
           </span>
         </Button>
+        </div>
       </form>
 
       <PopUpTable

@@ -413,7 +413,7 @@ const KG_CHAT_MODELS = [
 export function ExploreKGChat() {
   const router = useRouter();
   const [isChatOpen, setIsChatOpen] = React.useState(false);
-  const [model, setModel] = React.useState<string>('nvidia:openai/gpt-oss-120b');
+  const [model, setModel] = React.useState<string>('openai:gpt-4.1-mini');
   const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
   const [networkByMessageId, setNetworkByMessageId] = React.useState<Record<string, AssistantNetworkState>>({});
@@ -876,7 +876,7 @@ export function ExploreKGChat() {
       <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
         <PromptInputAttachments>{(attachment) => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
         <PromptInputBody>
-          <PromptInputTextarea ref={textareaRef} disabled={status === 'error'} />
+          <PromptInputTextarea ref={textareaRef} disabled={status === 'error' || status === 'submitted' || status === 'streaming'} />
         </PromptInputBody>
         <PromptInputFooter>
           <PromptInputTools>

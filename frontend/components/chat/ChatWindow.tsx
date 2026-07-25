@@ -111,9 +111,7 @@ export function ChatWindow() {
                         </AlertTitle>
                         <AlertDescription>
                           <p className='items-center text-sm'>
-                            This AI assistant may occasionally generate incorrect or misleading information. We are not
-                            responsible for any decisions made based on the generated content. By using this service,
-                            you agree to our{' '}
+                            This AI assistant may occasionally generate incorrect or misleading information. It currently uses NVIDIA NIM models, so requests may be delayed or time out during periods of high demand. We are not responsible for decisions made based on the generated content. By using this service, you agree to our{' '}
                             <Link
                               href='/docs/terms-of-use'
                               className='font-medium underline underline-offset-4 hover:text-primary'

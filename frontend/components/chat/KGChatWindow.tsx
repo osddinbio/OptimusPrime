@@ -86,7 +86,7 @@ export function KGChatWindow() {
                 </div>
               </div>
 
-              <div className='min-h-0 flex-1 overflow-y-auto'>
+              <div className='min-h-0 flex-1 overflow-hidden flex flex-col'>
                 {renderMessages({
                   show: showAlert,
                   component: (
@@ -106,9 +106,7 @@ export function KGChatWindow() {
                         </AlertTitle>
                         <AlertDescription>
                           <p className='items-center text-sm'>
-                            This AI assistant can analyze and query your knowledge graph using natural language. It has
-                            access to graph structure, properties, and can perform various graph algorithms. Results may
-                            occasionally be incorrect. By using this service, you agree to our{' '}
+                            Explore your knowledge graph using natural language. Responses may occasionally be inaccurate. NVIDIA NIM models may experience delays or timeouts during high demand. By using this service, you agree to our {' '}
                             <Link
                               href='/docs/terms-of-use'
                               className='font-medium underline underline-offset-4 hover:text-primary'
