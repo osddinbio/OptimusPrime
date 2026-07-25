@@ -21,10 +21,9 @@ import { extractLatestUserText } from './graph-agent.utils';
 import { PerformanceLoggerService } from '@/logging/performance-logger.service';
 import { QueryRouterService } from './query-router.service';
 
-// Flag-gated alternative to GraphAgentService.createChatStream: one native tool-calling
-// streamText call replaces the deterministic classify -> extract -> resolve -> plan -> retrieve ->
-// validate -> replan -> interpret chain. The model decides which tools to call - see
-// graph-agent-tools.service.ts and backend/src/llm/a.ts (the Normal-KG pipeline this mirrors).
+// The graph-agent chat pipeline: one native tool-calling streamText call, mirroring the
+// Normal-KG pipeline in backend/src/llm/a.ts. The model decides which tools to call - see
+// graph-agent-tools.service.ts.
 @Injectable()
 export class GraphAgentToolCallingService {
   private readonly logger = new Logger(GraphAgentToolCallingService.name);

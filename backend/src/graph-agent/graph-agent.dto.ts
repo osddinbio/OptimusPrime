@@ -5,7 +5,6 @@ import { BiomedicalAnswerSchema } from './biomedical-answer.contract';
 
 export const GraphAgentChatRequestSchema = z.object({
   model: z.enum(MODEL_ID_LIST).optional(),
-  pipelineMode: z.enum(['default', 'tool-calling']).optional(),
   messages: z.array(z.any()).optional(),
   sessionId: z.string().optional(),
   userId: z.string().optional(),
