@@ -2024,6 +2024,9 @@ export class GraphAnalysisService {
     const dedupedEdgeIds = this.dedupeIds(edgeIds).slice(0, DEFAULT_GRAPH_ANALYSIS_EDGE_LIMIT);
 
     if (dedupedNodeIds.length === 0 && dedupedEdgeIds.length === 0) {
+      this.logger.warn(
+        `[OptimusKGAgent] graph-analysis.scope ${retrievalLabel} received no node/edge IDs to scope to.`,
+      );
       return null;
     }
 
@@ -2043,6 +2046,9 @@ export class GraphAnalysisService {
     );
 
     if (nodes.length === 0 && relationships.length === 0) {
+      this.logger.warn(
+        `[OptimusKGAgent] graph-analysis.scope ${retrievalLabel} found 0 nodes/relationships in Neo4j for ${dedupedNodeIds.length} requested node ID(s) and ${dedupedEdgeIds.length} requested edge ID(s) - the IDs likely don't match Neo4j Entity.id.`,
+      );
       return null;
     }
 

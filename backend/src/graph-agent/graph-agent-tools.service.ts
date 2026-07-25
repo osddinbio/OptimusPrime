@@ -74,6 +74,24 @@ export class GraphAgentToolsService {
           }),
       }),
 
+      getNodeDetails: tool({
+        description:
+          'Look up full metadata for one or more real node IDs - description, aliases, symbol, source database references, and degree. Use this after resolveEntities (or with IDs already known from context) whenever the question asks about a specific node/gene/entity by name or wants details about it, not just its neighbors.',
+        inputSchema: z.object({
+          nodeIds: z.array(z.string()).min(1).max(6).describe('Real node IDs to look up, e.g. from resolveEntities'),
+        }),
+        execute: async ({ nodeIds }) =>
+          this.run(ctx, 'getNodeDetails', {
+            id: createStepId('tool-node-details'),
+            intent: 'entity-neighborhood',
+            operation: 'load-node-details',
+            executor: 'retrieval-operations',
+            tool: 'getNodeDetails',
+            description: `Load metadata for ${nodeIds.join(', ')}.`,
+            params: { nodeIds },
+          }),
+      }),
+
       computeNetworkStatistics: tool({
         description:
           'Compute graph-wide statistics for the current network scope: "overview" for overall metrics, "node-types"/"relationship-types" for type distributions, "density" for sparsity, "components" for clusters/topology, and "centrality" for degree/centrality ranking - use "centrality" for any "most connected"/"top by connections"/"hub" question, regardless of domain wording.',

@@ -63,6 +63,19 @@ test('resolveEntities routes to find-candidate-entities', async () => {
   assert.equal(lastStep.value?.tool, 'findCandidateEntities');
 });
 
+test('getNodeDetails routes to load-node-details', async () => {
+  const lastStep: { value?: RetrievalPlanStep } = {};
+  const service = buildService(lastStep);
+  const tools = service.buildTools({ scope: { nodeIds: [], edgeIds: [] }, allowCypher: false, onResult: () => {} });
+
+  await tools.getNodeDetails.execute({ nodeIds: ['tp53-node'] });
+
+  assert.equal(lastStep.value?.operation, 'load-node-details');
+  assert.equal(lastStep.value?.executor, 'retrieval-operations');
+  assert.equal(lastStep.value?.tool, 'getNodeDetails');
+  assert.deepEqual(lastStep.value?.params, { nodeIds: ['tp53-node'] });
+});
+
 test('runGuardedCypher tool is only registered when allowCypher is true', () => {
   const lastStep: { value?: RetrievalPlanStep } = {};
   const service = buildService(lastStep);

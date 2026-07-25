@@ -7,6 +7,8 @@
 not a planner:
 
 - `resolveEntities` -> `find-candidate-entities` (`RetrievalOperationsService.findCandidateEntities`)
+- `getNodeDetails` -> `load-node-details` (`RetrievalOperationsService.getNodeDetails`, per-ID lookup
+  via `OptimusKgService.nodeDetails` - description, aliases, symbol, source refs, degree)
 - `computeNetworkStatistics` (metric enum) -> `compute-graph-metrics` / `compute-node-type-distribution`
   / `compute-relationship-distribution` / `compute-centrality-metrics` / `compute-density-metrics` /
   `compute-component-statistics` (`GraphAnalysisService`)

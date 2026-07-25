@@ -185,14 +185,17 @@ export class GraphContextAgentService {
     if (activeAnchors.length > 0) {
       return 'selection';
     }
-    if (graphReferences.referencesVisibleGraph && ((networkContext?.totalNodes ?? 0) > 0 || state.visibleNodeIds.length > 0)) {
+    if (queryRoute.category === 'GRAPH_DISCOVERY_QUERY') {
+      return 'discovery';
+    }
+    // A loaded graph (visible or referenced session graph) is the default scope for any
+    // query with no explicit selection - the model shouldn't need the query text to say
+    // "graph"/"network" before it's allowed to see what's already on screen.
+    if ((networkContext?.totalNodes ?? 0) > 0 || state.visibleNodeIds.length > 0) {
       return 'visible-subgraph';
     }
     if (graphReferences.referencesSessionGraph && state.activeEntities.length > 0) {
       return 'session';
-    }
-    if (queryRoute.category === 'GRAPH_DISCOVERY_QUERY') {
-      return 'discovery';
     }
 
     return 'none';
