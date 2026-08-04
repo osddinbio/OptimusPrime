@@ -2,6 +2,71 @@ import { z } from 'zod';
 import { createZodDto } from 'nestjs-zod';
 
 export const MODEL_DEFINITIONS = {
+  GLM_5_2: {
+    provider: 'nvidia',
+    name: 'z-ai/glm-5.2',
+    label: 'GLM 5.2',
+    chef: 'NVIDIA',
+    chefSlug: 'nvidia',
+    providers: ['nvidia'],
+    contextWindow: '128K',
+    maxTokens: '16K',
+    isPremium: false,
+    requiresApiKey: false,
+  },
+
+  MISTRAL_LARGE_3: {
+    provider: 'nvidia',
+    name: 'mistralai/mistral-large-3-675b-instruct-2512',
+    label: 'Mistral Large 3 675B',
+    chef: 'NVIDIA',
+    chefSlug: 'nvidia',
+    providers: ['nvidia'],
+    contextWindow: '256K',
+    maxTokens: '16K',
+    isPremium: false,
+    requiresApiKey: false,
+  },
+
+  STEP_3_5_FLASH: {
+    provider: 'nvidia',
+    name: 'stepfun-ai/step-3.5-flash',
+    label: 'Step 3.5 Flash',
+    chef: 'NVIDIA',
+    chefSlug: 'nvidia',
+    providers: ['nvidia'],
+    contextWindow: '256K',
+    maxTokens: '16K',
+    isPremium: false,
+    requiresApiKey: false,
+  },
+
+  KIMI_K2_6: {
+    provider: 'nvidia',
+    name: 'moonshotai/kimi-k2.6',
+    label: 'Kimi K2.6',
+    chef: 'NVIDIA',
+    chefSlug: 'nvidia',
+    providers: ['nvidia'],
+    contextWindow: '128K',
+    maxTokens: '16K',
+    isPremium: false,
+    requiresApiKey: false,
+  },
+
+  NEMOTRON_3_SUPER_120B: {
+    provider: 'nvidia',
+    name: 'nvidia/nemotron-3-super-120b-a12b',
+    label: 'Nemotron 3 Super 120B',
+    chef: 'NVIDIA',
+    chefSlug: 'nvidia',
+    providers: ['nvidia'],
+    contextWindow: '128K',
+    maxTokens: '16K',
+    isPremium: false,
+    requiresApiKey: false,
+  },
+
   GPT_OSS: {
     provider: 'nvidia',
     name: 'openai/gpt-oss-120b',
@@ -14,6 +79,7 @@ export const MODEL_DEFINITIONS = {
     isPremium: false,
     requiresApiKey: false,
   },
+
   DEEPSEEK_PRO: {
     provider: 'nvidia',
     name: 'deepseek-ai/deepseek-v4-pro',
@@ -26,6 +92,7 @@ export const MODEL_DEFINITIONS = {
     isPremium: false,
     requiresApiKey: false,
   },
+
   GPT_4_1_MINI: {
     provider: 'openai',
     name: 'gpt-4.1-mini',
@@ -38,10 +105,11 @@ export const MODEL_DEFINITIONS = {
     isPremium: false,
     requiresApiKey: false,
   },
-  GPT_5_4_MINI: {
+
+  GPT_5_1_MINI: {
     provider: 'openai',
-    name: 'gpt-5.4-mini',
-    label: 'GPT-5.4 Mini',
+    name: 'gpt-5.1-mini',
+    label: 'GPT-5.1 Mini',
     chef: 'OpenAI',
     chefSlug: 'openai',
     providers: ['openai'],
@@ -50,6 +118,7 @@ export const MODEL_DEFINITIONS = {
     isPremium: false,
     requiresApiKey: false,
   },
+
   GPT_5: {
     provider: 'openai',
     name: 'gpt-5',
@@ -62,6 +131,7 @@ export const MODEL_DEFINITIONS = {
     isPremium: false,
     requiresApiKey: true,
   },
+
   GPT_5_4: {
     provider: 'openai',
     name: 'gpt-5.4',
@@ -74,6 +144,7 @@ export const MODEL_DEFINITIONS = {
     isPremium: false,
     requiresApiKey: true,
   },
+
   GPT_5_5: {
     provider: 'openai',
     name: 'gpt-5.5',

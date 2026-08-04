@@ -47,6 +47,7 @@ export class GraphAgentToolCallingService {
     const query = extractLatestUserText(messages);
     const sessionId = promptDto.sessionId || `graph-agent-tools-${Date.now()}`;
     const requestedModel = promptDto.model as ModelId | undefined;
+    const apiKey = promptDto.apiKey;
 
     const requestId = this.performanceLoggerService.requestStart({
       route: '/graph-agent/chat',
@@ -83,6 +84,7 @@ export class GraphAgentToolCallingService {
           selectedEdgeContext: promptDto.selectedEdgeContext ?? [],
           networkContext: promptDto.networkContext,
           model: requestedModel,
+          apiKey,
         });
         this.writeDebugStep(debugCtx, writer, {
           stage: 'routing',
@@ -156,6 +158,7 @@ export class GraphAgentToolCallingService {
           tools,
           functionId: 'graph-agent-tool-calling',
           model: requestedModel,
+          apiKey,
           reasoningLevel: 'low',
           stopWhen: stepCountIs(MAX_TOOL_CALL_STEPS),
           prepareStep: ({ stepNumber }) =>

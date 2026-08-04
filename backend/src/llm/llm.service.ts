@@ -13,7 +13,7 @@ import {
 } from 'ai';
 import { z } from 'zod';
 import { PromptDto, DEFAULT_MODEL, type ModelId } from '@/llm/model.constants';
-import { ModelProviderService } from './model-provider.service';
+import { LlmProviderUnavailableError, ModelProviderService } from './model-provider.service';
 import { tavily } from '@tavily/core';
 import {
   buildExploreBiomedicalAnswerPrompt,
@@ -36,9 +36,16 @@ type ExploreChatDataParts = {
 
 type ExploreChatUIMessage = UIMessage<never, ExploreChatDataParts>;
 
+// Same values as GraphAgentLlmService: bound the explore-answer generateObject calls so a slow/hung
+// NVIDIA response degrades to the streamText fallback in generateExploreResponseStream() instead of
+// hanging the whole request (observed: NVIDIA can take 300s+ before a 504 on broad queries).
+const EXPLORE_LLM_TIMEOUT_MS = 10_000;
+const EXPLORE_CIRCUIT_BREAKER_COOLDOWN_MS = 30_000;
+
 @Injectable()
 export class LlmService {
   private tavilyClient: ReturnType<typeof tavily> | null = null;
+  private lastExploreProviderFailureAt: number | null = null;
 
   constructor(
     private configService: ConfigService,
@@ -619,6 +626,17 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
     });
   }
 
+  private exploreCircuitBreakerOpen() {
+    return (
+      this.lastExploreProviderFailureAt !== null &&
+      Date.now() - this.lastExploreProviderFailureAt < EXPLORE_CIRCUIT_BREAKER_COOLDOWN_MS
+    );
+  }
+
+  private isExploreTimeoutError(error: unknown): boolean {
+    return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+  }
+
   private async generateExploreBiomedicalAnswer(
     query: string,
     messages: UIMessage[],
@@ -628,6 +646,9 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
   ) {
     this.performanceLoggerService.phaseStart(requestId, 'ExploreAnswerAgent');
     try {
+      if (this.exploreCircuitBreakerOpen()) {
+        return undefined;
+      }
       const draftAnswer = this.extractLatestAssistantText(messages);
       const isReasoning = this.modelProviderService.isReasoningModel(model);
       const modelRegistry = this.modelProviderService.getRegistryForModel(model, apiKey);
@@ -639,6 +660,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
         schema: BiomedicalAnswerSchema,
         system: EXPLORE_BIOMEDICAL_ANSWER_SYSTEM_PROMPT,
         prompt: buildExploreBiomedicalAnswerPrompt(query, draftAnswer),
+        abortSignal: AbortSignal.timeout(EXPLORE_LLM_TIMEOUT_MS),
         experimental_telemetry: {
           isEnabled: true,
           functionId: 'llm-generate-explore-biomedical-answer',
@@ -686,6 +708,9 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
 
       return undefined;
     } catch (error) {
+      if (this.isExploreTimeoutError(error) || error instanceof LlmProviderUnavailableError) {
+        this.lastExploreProviderFailureAt = Date.now();
+      }
       this.performanceLoggerService.llmCall(requestId, {
         provider: model.split(':')[0] ?? null,
         model,
@@ -709,6 +734,9 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
   ): Promise<BiomedicalExtraction | undefined> {
     const startedAt = Date.now();
     try {
+      if (this.exploreCircuitBreakerOpen()) {
+        return undefined;
+      }
       const isReasoning = this.modelProviderService.isReasoningModel(model);
       const modelRegistry = this.modelProviderService.getRegistryForModel(model, apiKey);
       if (!modelRegistry) {
@@ -719,6 +747,7 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
         schema: BiomedicalExtractionSchema,
         system: EXPLORE_BIOMEDICAL_RECOVERY_EXTRACTION_SYSTEM_PROMPT,
         prompt: buildExploreBiomedicalRecoveryExtractionPrompt(query, answer),
+        abortSignal: AbortSignal.timeout(EXPLORE_LLM_TIMEOUT_MS),
         experimental_telemetry: {
           isEnabled: true,
           functionId: 'llm-recover-explore-biomedical-extraction',
@@ -749,6 +778,9 @@ REMEMBER: You are driving a powerful visualization dashboard. Your tool calls di
       });
       return object;
     } catch (error) {
+      if (this.isExploreTimeoutError(error) || error instanceof LlmProviderUnavailableError) {
+        this.lastExploreProviderFailureAt = Date.now();
+      }
       this.performanceLoggerService.llmCall(requestId, {
         provider: model.split(':')[0] ?? null,
         model,

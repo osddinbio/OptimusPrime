@@ -64,10 +64,6 @@ const NETWORK_PRESETS: Record<
   },
 };
 
-function presetForSeedCount(_count: number): NetworkPresetKey {
-  return 'vast';
-}
-
 export function OptimusGraphControls() {
   const sigmaInstance = useKGStore((state) => state.sigmaInstance);
   const selectedNodes = useKGStore((state) => state.selectedNodes);
@@ -332,7 +328,7 @@ export function OptimusGraphControls() {
       return;
     }
 
-    const seedPreset = NETWORK_PRESETS[presetForSeedCount(nodeIds.length)];
+    const seedPreset = NETWORK_PRESETS[selectedPreset];
 
     setWorking(true);
     try {
@@ -389,8 +385,6 @@ export function OptimusGraphControls() {
 
   function addSeedNode(result: OptimusSearchResult) {
     setStagedSeeds((current) => mergeSeedResults(current, [result]));
-    setSeedQuery('');
-    setSeedSearchResults([]);
   }
 
   function addAllSeedResults() {
@@ -857,9 +851,7 @@ export function OptimusGraphControls() {
           className='h-8 text-xs border-gray-200 bg-transparent w-full'
         />
         <p className='text-[10px] text-gray-500 leading-tight'>
-          Search by Node ID or name, click a suggestion (or &quot;Select All&quot;) to stage it as a seed - or
-          paste comma-separated Node IDs/names directly. Press Enter to build a network from your seed nodes.
-          Network size is chosen automatically: up to 25 seeds uses Vast, up to 50 uses Expanded, more uses Base.
+          Search by Node ID or name, bulk paste.
         </p>
       </div>
 

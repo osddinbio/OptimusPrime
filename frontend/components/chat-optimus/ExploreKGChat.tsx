@@ -7,7 +7,9 @@ import {
   BookmarkIcon,
   CheckIcon,
   ChevronDownIcon,
+  CrownIcon,
   DatabaseIcon,
+  KeyRoundIcon,
   Loader2Icon,
   MessageCircleIcon,
   RefreshCcwIcon,
@@ -23,6 +25,7 @@ import type {
   GraphAgentUIMessage,
   GraphEvidenceBundle,
 } from '@/lib/graph-agent-types';
+import { useLlmModelSelector } from '@/lib/hooks/use-llm-model-selector';
 import { generateSessionId, getUserId } from '@/lib/langfuse-tracking';
 import { clearPersistedKnowledgeGraph } from '@/lib/optimuskg';
 import { cn, envURL, llmApiBaseURL } from '@/lib/utils';
@@ -49,6 +52,7 @@ import {
   ModelSelectorItem,
   ModelSelectorList,
   ModelSelectorLogo,
+  ModelSelectorLogoGroup,
   ModelSelectorName,
   ModelSelectorTrigger,
 } from '../ai-elements/model-selector';
@@ -73,15 +77,10 @@ import {
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '../ai-elements/reasoning';
 
 import { Button } from '../ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
+import { Input } from '../ui/input';
 
-const OPTIMUS_KG_MODELS = [
-  {
-    id: 'nvidia:openai/gpt-oss-120b',
-    name: 'GPT-OSS (120B)',
-  },
-] as const;
-
-type OptimusKgModelId = (typeof OPTIMUS_KG_MODELS)[number]['id'];
+const DEFAULT_EXPLORE_MODEL_ID = 'openai:gpt-4.1-mini';
 
 type CheckpointType = {
   id: string;
@@ -397,8 +396,23 @@ function toGraphAgentMessages(
 
 export function ExploreKGChat() {
   const [isChatOpen, setIsChatOpen] = React.useState(false);
-  const [model, setModel] = React.useState<OptimusKgModelId>(OPTIMUS_KG_MODELS[0].id);
-  const [modelSelectorOpen, setModelSelectorOpen] = React.useState(false);
+  const {
+    apiDialogOpen,
+    apiKeyInput,
+    apiKeys,
+    availableModels,
+    handleApiDialogOpenChange,
+    handleDeleteApiKey,
+    handleSaveApiKey,
+    model,
+    modelSelectorOpen,
+    openApiKeyDialog,
+    pendingModelData,
+    selectedModelData,
+    selectModel,
+    setApiKeyInput,
+    setModelSelectorOpen,
+  } = useLlmModelSelector(DEFAULT_EXPLORE_MODEL_ID);
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
   const [networkByMessageId, setNetworkByMessageId] = React.useState<Record<string, AssistantNetworkState>>({});
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
@@ -536,6 +550,14 @@ export function ExploreKGChat() {
       return;
     }
 
+    if (selectedModelData?.requiresApiKey && !apiKeys[selectedModelData.chefSlug]) {
+      openApiKeyDialog(model);
+      toast.error('API key required', {
+        description: `Add your ${selectedModelData.chef} API key to use ${selectedModelData.name}.`,
+      });
+      return;
+    }
+
     setIsChatOpen(true);
     sendMessage(
       { text: message.text, files: message.files },
@@ -544,6 +566,7 @@ export function ExploreKGChat() {
           model,
           sessionId,
           userId: getUserId(),
+          apiKey: selectedModelData ? apiKeys[selectedModelData.chefSlug] || undefined : undefined,
         },
       },
     );
@@ -837,64 +860,123 @@ export function ExploreKGChat() {
     </Conversation>
   );
 
-  const selectedModelData = OPTIMUS_KG_MODELS.find((entry) => entry.id === model);
+  const renderPromptInput = () => {
+    const modelGroups = ['NVIDIA', 'OpenAI', ...new Set(availableModels.map((entry) => entry.chef))].filter(
+      (chef, index, all) => all.indexOf(chef) === index && availableModels.some((entry) => entry.chef === chef),
+    );
 
-  const renderPromptInput = () => (
-    <PromptInputProvider>
-      <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
-        <PromptInputAttachments>{(attachment) => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
-        <PromptInputBody>
-          <PromptInputTextarea ref={textareaRef} disabled={status === 'error'} />
-        </PromptInputBody>
-        <PromptInputFooter>
-          <PromptInputTools>
-            <PromptInputActionMenu>
-              <PromptInputActionMenuTrigger />
-              <PromptInputActionMenuContent>
-                <PromptInputActionAddAttachments />
-              </PromptInputActionMenuContent>
-            </PromptInputActionMenu>
-            <PromptInputSpeechButton textareaRef={textareaRef} />
-            <ModelSelector onOpenChange={setModelSelectorOpen} open={modelSelectorOpen}>
-              <ModelSelectorTrigger asChild>
-                <PromptInputButton>
-                  <ModelSelectorLogo provider='nvidia' />
-                  {selectedModelData && (
-                    <ModelSelectorName className='flex items-center gap-1.5'>
-                      <span>{selectedModelData.name}</span>
-                    </ModelSelectorName>
-                  )}
-                </PromptInputButton>
-              </ModelSelectorTrigger>
-              <ModelSelectorContent>
-                <ModelSelectorInput placeholder='Search models...' />
-                <ModelSelectorList>
-                  <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
-                  <ModelSelectorGroup heading='NVIDIA'>
-                    {OPTIMUS_KG_MODELS.map((entry) => (
-                      <ModelSelectorItem
-                        key={entry.id}
-                        onSelect={() => {
-                          setModel(entry.id);
-                          setModelSelectorOpen(false);
-                        }}
-                        value={entry.id}
-                      >
-                        <ModelSelectorLogo provider='nvidia' />
-                        <ModelSelectorName>{entry.name}</ModelSelectorName>
-                        {model === entry.id ? <CheckIcon className='ml-auto size-4' /> : <div className='ml-auto size-4' />}
-                      </ModelSelectorItem>
+    return (
+      <PromptInputProvider>
+        <Dialog open={apiDialogOpen} onOpenChange={handleApiDialogOpenChange}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{pendingModelData?.chef ?? 'Provider'} API Key</DialogTitle>
+              <DialogDescription>
+                {pendingModelData
+                  ? `An API key is required to use ${pendingModelData.name}. Your key is stored only in this browser and sent directly with your requests — it is never saved on our servers.`
+                  : 'Please provide your API key to use this model.'}
+              </DialogDescription>
+            </DialogHeader>
+            <Input
+              type='password'
+              placeholder='Enter API key'
+              value={apiKeyInput}
+              onChange={(e) => setApiKeyInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleSaveApiKey();
+              }}
+              autoFocus
+            />
+            <DialogFooter>
+              {pendingModelData && apiKeys[pendingModelData.chefSlug] && (
+                <Button variant='destructive' onClick={handleDeleteApiKey} className='mr-auto'>
+                  Remove Key
+                </Button>
+              )}
+              <Button variant='outline' onClick={() => handleApiDialogOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handleSaveApiKey}>Save &amp; Use Model</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
+          <PromptInputAttachments>{(attachment) => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
+          <PromptInputBody>
+            <PromptInputTextarea ref={textareaRef} disabled={status === 'error'} />
+          </PromptInputBody>
+          <PromptInputFooter>
+            <PromptInputTools>
+              <PromptInputActionMenu>
+                <PromptInputActionMenuTrigger />
+                <PromptInputActionMenuContent>
+                  <PromptInputActionAddAttachments />
+                </PromptInputActionMenuContent>
+              </PromptInputActionMenu>
+              <PromptInputSpeechButton textareaRef={textareaRef} />
+              <ModelSelector onOpenChange={setModelSelectorOpen} open={modelSelectorOpen}>
+                <ModelSelectorTrigger asChild>
+                  <PromptInputButton>
+                    {selectedModelData?.chefSlug && <ModelSelectorLogo provider={selectedModelData.chefSlug} />}
+                    {selectedModelData && (
+                      <ModelSelectorName className='flex items-center gap-1.5'>
+                        <span>{selectedModelData.name}</span>
+                        {selectedModelData.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+                        {selectedModelData.requiresApiKey && !apiKeys[selectedModelData.chefSlug] && (
+                          <KeyRoundIcon className='size-3 text-amber-500' />
+                        )}
+                      </ModelSelectorName>
+                    )}
+                  </PromptInputButton>
+                </ModelSelectorTrigger>
+                <ModelSelectorContent>
+                  <ModelSelectorInput placeholder='Search models...' />
+                  <ModelSelectorList>
+                    <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
+                    {modelGroups.map((chef) => (
+                      <ModelSelectorGroup heading={chef} key={chef}>
+                        {availableModels.filter((entry) => entry.chef === chef).map((entry) => (
+                          <ModelSelectorItem key={entry.id} onSelect={() => selectModel(entry.id)} value={entry.id}>
+                            <ModelSelectorLogo provider={entry.chefSlug} />
+                            <ModelSelectorName>
+                              <div className='flex items-center gap-1.5'>
+                                <span>{entry.name}</span>
+                                {entry.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+                              </div>
+                            </ModelSelectorName>
+                            <ModelSelectorLogoGroup>
+                              {entry.providers.map((provider) => (
+                                <ModelSelectorLogo key={provider} provider={provider} />
+                              ))}
+                            </ModelSelectorLogoGroup>
+                            {entry.requiresApiKey && (
+                              <button
+                                type='button'
+                                className='ml-auto rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground'
+                                title={apiKeys[entry.chefSlug] ? 'Update API key' : 'API key required'}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openApiKeyDialog(entry.id);
+                                }}
+                              >
+                                <KeyRoundIcon className={cn('size-3.5', !apiKeys[entry.chefSlug] && 'text-amber-500')} />
+                              </button>
+                            )}
+                            {model === entry.id ? <CheckIcon className='ml-1 size-4' /> : <div className='ml-1 size-4' />}
+                          </ModelSelectorItem>
+                        ))}
+                      </ModelSelectorGroup>
                     ))}
-                  </ModelSelectorGroup>
-                </ModelSelectorList>
-              </ModelSelectorContent>
-            </ModelSelector>
-          </PromptInputTools>
-          <PromptInputSubmit status={status} onClick={handleSubmitAction} />
-        </PromptInputFooter>
-      </PromptInput>
-    </PromptInputProvider>
-  );
+                  </ModelSelectorList>
+                </ModelSelectorContent>
+              </ModelSelector>
+            </PromptInputTools>
+            <PromptInputSubmit status={status} onClick={handleSubmitAction} />
+          </PromptInputFooter>
+        </PromptInput>
+      </PromptInputProvider>
+    );
+  };
 
   return (
     <>

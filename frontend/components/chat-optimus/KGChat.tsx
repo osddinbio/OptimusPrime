@@ -55,6 +55,7 @@ import {
   ModelSelectorItem,
   ModelSelectorList,
   ModelSelectorLogo,
+  ModelSelectorLogoGroup,
   ModelSelectorName,
   ModelSelectorTrigger,
 } from '../ai-elements/model-selector';
@@ -1602,6 +1603,11 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                                 {entry.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
                               </div>
                             </ModelSelectorName>
+                            <ModelSelectorLogoGroup>
+                              {entry.providers.map((provider) => (
+                                <ModelSelectorLogo key={provider} provider={provider} />
+                              ))}
+                            </ModelSelectorLogoGroup>
                             {entry.requiresApiKey && (
                               <button
                                 type='button'
@@ -1615,7 +1621,11 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                                 <KeyRoundIcon className={cn('size-3.5', !apiKeys[entry.chefSlug] && 'text-amber-500')} />
                               </button>
                             )}
-                            {model === entry.id ? <CheckIcon className='ml-1 size-4' /> : <div className='ml-1 size-4' />}
+                            {model === entry.id ? (
+                              <CheckIcon className={cn(entry.requiresApiKey ? 'ml-1' : 'ml-auto', 'size-4')} />
+                            ) : (
+                              <div className={cn(entry.requiresApiKey ? 'ml-1' : 'ml-auto', 'size-4')} />
+                            )}
                           </ModelSelectorItem>
                         ))}
                       </ModelSelectorGroup>

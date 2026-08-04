@@ -35,21 +35,23 @@ export class GraphAgentLlmService {
     prompt: string;
     functionId: string;
     model?: ModelId;
+    apiKey?: string;
     reasoningLevel?: ReasoningLevel;
     temperature?: number;
     maxOutputTokens?: number;
   }): Promise<T | undefined> {
-    const modelRegistry = this.modelProviderService.getRegistry();
-    if (!modelRegistry) {
-      return undefined;
-    }
-
     if (this.circuitBreakerOpen()) {
       return undefined;
     }
 
     try {
       const resolvedModel = this.modelProviderService.resolveModel(params.model, params.reasoningLevel ?? 'low');
+      // getRegistryForModel (not getRegistry) - an "openai:..." resolvedModel needs the OpenAI
+      // provider registry, not the NVIDIA-only one getRegistry() returns.
+      const modelRegistry = this.modelProviderService.getRegistryForModel(resolvedModel, params.apiKey);
+      if (!modelRegistry) {
+        return undefined;
+      }
       this.logger.log(
         `[OptimusKGAgent] llm.call ${JSON.stringify({
           functionId: params.functionId,
@@ -106,6 +108,7 @@ export class GraphAgentLlmService {
     tools: TOOLS;
     functionId: string;
     model?: ModelId;
+    apiKey?: string;
     reasoningLevel?: ReasoningLevel;
     temperature?: number;
     maxOutputTokens?: number;
@@ -115,12 +118,14 @@ export class GraphAgentLlmService {
     onFinish?: Parameters<typeof streamText>[0]['onFinish'];
     onError?: Parameters<typeof streamText>[0]['onError'];
   }) {
-    const modelRegistry = this.modelProviderService.getRegistry();
+    const resolvedModel = this.modelProviderService.resolveModel(params.model, params.reasoningLevel ?? 'low');
+    // getRegistryForModel (not getRegistry) - same fix as generateStructuredObject: an
+    // "openai:..." resolvedModel needs the OpenAI provider registry, not the NVIDIA-only one.
+    const modelRegistry = this.modelProviderService.getRegistryForModel(resolvedModel, params.apiKey);
     if (!modelRegistry) {
       throw new Error('Model registry is unavailable');
     }
 
-    const resolvedModel = this.modelProviderService.resolveModel(params.model, params.reasoningLevel ?? 'low');
     this.logger.log(
       `[OptimusKGAgent] llm.streamWithTools ${JSON.stringify({
         functionId: params.functionId,

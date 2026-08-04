@@ -80,6 +80,7 @@ export class QueryRouterService {
     selectedEdgeContext?: GraphSelectionEdgeContext[];
     networkContext?: GraphNetworkContext;
     model?: ModelId;
+    apiKey?: string;
   }): Promise<QueryRoute> {
     const query = params.query.trim();
     const selectedNodeCount = params.selectedNodeContext?.length ?? 0;
@@ -131,12 +132,14 @@ export class QueryRouterService {
       selectedNodeContext?: GraphSelectionNodeContext[];
       networkContext?: GraphNetworkContext;
       model?: ModelId;
+      apiKey?: string;
     },
     hasGraphContext: boolean,
   ): Promise<QueryRoute | undefined> {
     const result = await this.graphAgentLlmService.generateStructuredObject({
       schema: FULL_ROUTE_SCHEMA,
       model: params.model,
+      apiKey: params.apiKey,
       reasoningLevel: 'low',
       functionId: 'graph-agent-query-routing',
       temperature: 0,

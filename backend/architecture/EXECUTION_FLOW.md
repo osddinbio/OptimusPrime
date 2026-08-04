@@ -27,3 +27,35 @@ User query
   `GraphAlgorithmsService` / `GraphMaterializationService` layer.
 - The Activity Timeline reports one debug step per tool call (`stage: 'tool-call'`) instead of one
   step per pipeline stage.
+
+## Explore -> Answer Network flow (two-phase, `explore-answer-network.service.ts`)
+
+Runs after the Normal-KG chat answer, not part of the graph-agent chat flow above.
+
+```text
+POST /graph-agent/explore/prepare-network   (fired automatically once the assistant answer lands,
+                                              in the background - see ExploreKGChat.tsx)
+  -> extractAnswerPreparation()
+       -> runBiomedicalAnswerGeneration()      generateObject, HIGH_REASONING_MODEL, up to 1800 tokens
+       -> [only if entity/concept extraction looks too thin] runBiomedicalRecoveryExtraction()
+                                                 generateObject, LOW_REASONING_MODEL, sequential retry
+  -> prepareCandidateGroups()                  Promise.all over extracted items, 2 parallel
+                                                 resolveNodes() calls per item (already parallelized)
+  -> Redis: store preparation, TTL 1h
+
+POST /graph-agent/explore/build-network      (fired when the user clicks "Build network")
+  -> buildIntentAwareGraph()
+       -> expandSubgraph()                     Neo4j, sized for the seed count
+       -> ensureAnchorNodesInGraph()
+       -> [only if the graph came back too small] expandSubgraph() again at wider limits, sequential
+       -> ensureAnchorNodesInGraph() again
+  -> Redis: store updated preparation
+  -> ConversationGraphStateService get + save   two sequential Redis round-trips
+```
+
+- `prepare-network` is fire-and-forget from the chat's perspective (its own loading state, doesn't
+  block the chat stream), but it is still a synchronous HTTP request under the hood: the caller
+  waits on the HIGH-reasoning `generateObject` call and, on thin extractions, a second sequential
+  LOW-reasoning call before the response returns.
+- `build-network` is the one the user actively waits on (opens a new tab afterward) - it has no LLM
+  call, but the too-small-graph retry doubles the Neo4j round-trip for that request.
