@@ -171,36 +171,10 @@ function focusCameraOnNodes(
     return;
   }
 
-  let minX = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-  let sumX = 0;
-  let sumY = 0;
-
-  for (const nodeId of targetNodeIds) {
-    const x = Number(graph.getNodeAttribute(nodeId, 'x'));
-    const y = Number(graph.getNodeAttribute(nodeId, 'y'));
-
-    minX = Math.min(minX, x);
-    maxX = Math.max(maxX, x);
-    minY = Math.min(minY, y);
-    maxY = Math.max(maxY, y);
-    sumX += x;
-    sumY += y;
-  }
-
-  const span = Math.max(maxX - minX, maxY - minY);
-  const ratio = span > 0 ? Math.min(1.8, Math.max(0.25, span / 120)) : 0.6;
-
-  sigma.getCamera().animate(
-    {
-      x: sumX / targetNodeIds.length,
-      y: sumY / targetNodeIds.length,
-      ratio,
-    },
-    { duration: 500 },
-  );
+  // fitViewportToNodes reads sigma's normalized camera-space coordinates for each node -
+  // raw graph.getNodeAttribute('x'/'y') is in a different (unnormalized) space and animating
+  // the camera to those values pans it off into empty space (#seen as "white screen").
+  void fitViewportToNodes(sigma, targetNodeIds, { animate: true });
 }
 
 export function focusOptimusNodes(
