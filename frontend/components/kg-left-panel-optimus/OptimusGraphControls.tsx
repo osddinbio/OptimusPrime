@@ -44,23 +44,23 @@ const NETWORK_PRESETS: Record<
   base: {
     label: 'Base',
     description: 'Tight neighborhood, fast to load',
-    radius: 1,
-    maxNodes: 150,
-    degreeLimit: 12,
+    radius: 3,
+    maxNodes: 175,
+    degreeLimit: 15,
   },
   expanded: {
     label: 'Expanded',
     description: 'Moderate multi-hop network',
     radius: 5,
     maxNodes: 500,
-    degreeLimit: 18,
+    degreeLimit: 20,
   },
   vast: {
     label: 'Vast',
     description: 'Large exploratory network',
-    radius: 7,
-    maxNodes: Number.MAX_SAFE_INTEGER,
-    degreeLimit: Number.MAX_SAFE_INTEGER,
+    radius: 8,
+    maxNodes: 1000,
+    degreeLimit: 40,
   },
 };
 

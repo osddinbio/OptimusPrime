@@ -6,6 +6,7 @@ import { BookmarkIcon, BugIcon, CheckIcon, ChevronDownIcon, CrownIcon, KeyRoundI
 import { usePathname, useRouter } from 'next/navigation';
 import React from 'react';
 import { toast } from 'sonner';
+import { Streamdown } from 'streamdown';
 import {
   clearGraphAgentHandoffSnapshot,
   loadGraphAgentHandoffSnapshot,
@@ -314,6 +315,9 @@ function collectGraphCandidates(
   const candidates = new Map<string, GraphEntityCandidate>();
 
   for (const entity of evidencePart?.data.resolvedEntities ?? []) {
+    if (!graph?.hasNode(entity.id)) {
+      continue;
+    }
     candidates.set(entity.id, {
       id: entity.id,
       label: entity.displayName,
@@ -365,10 +369,10 @@ function collectGraphCandidates(
     .slice(0, 600);
 }
 
-function tokenizeGraphAwareText(text: string, candidates: GraphEntityCandidate[]) {
-  const parts: Array<{ type: 'text'; value: string } | { type: 'entity'; candidate: GraphEntityCandidate }> = [];
-  let cursor = 0;
+function findEntityMatchesInString(text: string, candidates: GraphEntityCandidate[]) {
+  const matches: Array<{ start: number; end: number; candidate: GraphEntityCandidate }> = [];
   const lowerText = text.toLowerCase();
+  let cursor = 0;
 
   while (cursor < text.length) {
     let bestMatch:
@@ -399,23 +403,73 @@ function tokenizeGraphAwareText(text: string, candidates: GraphEntityCandidate[]
     }
 
     if (!bestMatch) {
-      parts.push({ type: 'text', value: text.slice(cursor) });
       break;
     }
 
-    if (bestMatch.start > cursor) {
-      parts.push({ type: 'text', value: text.slice(cursor, bestMatch.start) });
-    }
-
-    parts.push({ type: 'entity', candidate: bestMatch.candidate });
+    matches.push(bestMatch);
     cursor = bestMatch.end;
   }
 
-  return parts;
+  return matches;
 }
 
-function looksLikeMarkdown(text: string) {
-  return /(^|\n)\s*(#{1,6}\s|\d+\.\s|[-*]\s|>|\|)|\*\*[^*]+\*\*|`[^`]+`/.test(text);
+type HastNode = {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+};
+
+function splitHastTextNode(node: HastNode, candidates: GraphEntityCandidate[]): HastNode[] {
+  const value = node.value ?? '';
+  const matches = findEntityMatchesInString(value, candidates);
+  if (matches.length === 0) {
+    return [node];
+  }
+
+  const out: HastNode[] = [];
+  let cursor = 0;
+  for (const match of matches) {
+    if (match.start > cursor) {
+      out.push({ type: 'text', value: value.slice(cursor, match.start) });
+    }
+    out.push({
+      type: 'element',
+      tagName: 'mark',
+      properties: { 'data-entity-id': match.candidate.id, 'data-entity-label': match.candidate.label },
+      children: [{ type: 'text', value: value.slice(match.start, match.end) }],
+    });
+    cursor = match.end;
+  }
+  if (cursor < value.length) {
+    out.push({ type: 'text', value: value.slice(cursor) });
+  }
+
+  return out;
+}
+
+function walkAndHighlight(node: HastNode, candidates: GraphEntityCandidate[]): void {
+  if (node.tagName === 'code' || node.tagName === 'pre' || node.tagName === 'a') {
+    return;
+  }
+  if (!node.children) {
+    return;
+  }
+
+  node.children = node.children.flatMap((child) => {
+    if (child.type === 'text') {
+      return splitHastTextNode(child, candidates);
+    }
+    walkAndHighlight(child, candidates);
+    return [child];
+  });
+}
+
+function rehypeHighlightEntities(candidates: GraphEntityCandidate[]) {
+  return (tree: HastNode) => {
+    walkAndHighlight(tree, candidates);
+  };
 }
 
 function GraphAwareText({
@@ -428,42 +482,58 @@ function GraphAwareText({
   sigmaInstance: ReturnType<typeof useKGStore.getState>['sigmaInstance'];
 }) {
   const candidates = React.useMemo(() => collectGraphCandidates(message, sigmaInstance), [message, sigmaInstance]);
-  const tokenized = React.useMemo(() => tokenizeGraphAwareText(text, candidates), [text, candidates]);
-  const isMarkdown = React.useMemo(() => looksLikeMarkdown(text), [text]);
 
-  if (candidates.length === 0 || isMarkdown) {
-    return <MessageResponse isAnimating={false}>{text}</MessageResponse>;
-  }
+  const components = React.useMemo(
+    () => ({
+      mark: (props: React.PropsWithChildren<{ node?: HastNode } & Record<string, unknown>>) => {
+        const entityId = (props.node?.properties?.['data-entity-id'] ?? props['data-entity-id']) as
+          | string
+          | undefined;
 
-  return (
-    <div className='whitespace-pre-wrap'>
-      {tokenized.map((part, index) =>
-        part.type === 'text' ? (
-          <React.Fragment key={`text-${index}`}>{part.value}</React.Fragment>
-        ) : (
+        return (
           <button
-            key={`entity-${part.candidate.id}-${index}`}
             type='button'
             className='inline rounded bg-sky-100 px-1 py-0.5 font-medium text-sky-900 underline-offset-2 hover:bg-sky-200 hover:underline'
             onMouseEnter={() => {
-              if (!sigmaInstance) return;
-              previewOptimusNode(sigmaInstance, part.candidate.id);
+              if (!sigmaInstance || !entityId) return;
+              previewOptimusNode(sigmaInstance, entityId);
             }}
             onMouseLeave={() => {
-              if (!sigmaInstance) return;
-              clearPreviewOptimusNode(sigmaInstance, part.candidate.id);
+              if (!sigmaInstance || !entityId) return;
+              clearPreviewOptimusNode(sigmaInstance, entityId);
             }}
             onClick={() => {
-              if (!sigmaInstance) return;
-              useKGStore.getState().setGraphSelection({ nodeIds: [part.candidate.id], edgeIds: [] });
-              useKGStore.getState().setInspectedNodeId(part.candidate.id);
+              if (!sigmaInstance || !entityId) return;
+              focusOptimusNodes(sigmaInstance, [entityId]);
+              useKGStore.getState().setGraphSelection({ nodeIds: [entityId], edgeIds: [] });
+              useKGStore.getState().setInspectedNodeId(entityId);
             }}
           >
-            {part.candidate.label}
+            {props.children}
           </button>
-        ),
-      )}
-    </div>
+        );
+      },
+    }),
+    [sigmaInstance],
+  );
+
+  if (candidates.length === 0) {
+    return (
+      <Streamdown className='size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0' isAnimating={false}>
+        {text}
+      </Streamdown>
+    );
+  }
+
+  return (
+    <Streamdown
+      className='size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0'
+      isAnimating={false}
+      rehypePlugins={[[rehypeHighlightEntities, candidates]] as never}
+      components={components as never}
+    >
+      {text}
+    </Streamdown>
   );
 }
 

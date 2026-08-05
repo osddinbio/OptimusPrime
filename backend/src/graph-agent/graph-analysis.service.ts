@@ -2047,7 +2047,7 @@ export class GraphAnalysisService {
 
     if (nodes.length === 0 && relationships.length === 0) {
       this.logger.warn(
-        `[OptimusKGAgent] graph-analysis.scope ${retrievalLabel} found 0 nodes/relationships in Neo4j for ${dedupedNodeIds.length} requested node ID(s) and ${dedupedEdgeIds.length} requested edge ID(s) - the IDs likely don't match Neo4j Entity.id.`,
+        `[OptimusKGAgent] graph-analysis.scope ${retrievalLabel} found 0 nodes/relationships in Neo4j for ${dedupedNodeIds.length} requested node ID(s) and ${dedupedEdgeIds.length} requested edge ID(s) - the IDs likely don't match Neo4j Entity.id. Sample requested node ID(s): ${JSON.stringify(dedupedNodeIds.slice(0, 5))}`,
       );
       return null;
     }
