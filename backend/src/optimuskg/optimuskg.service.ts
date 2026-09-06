@@ -159,6 +159,83 @@ function extractFunctionDescription(props: Record<string, unknown>): string | un
   return descriptions.find((value): value is string => typeof value === 'string' && value.trim().length > 0);
 }
 
+const MATCH_TIER_SCORES = {
+  'displayName:exact': 180,
+  'symbol:exact': 170,
+  'id:exact': 170,
+  'alias:exact': 165,
+  'identifier:exact': 165,
+  'name:exact': 155,
+  'sourceName:exact': 145,
+  'displayName:contains': 90,
+  'symbol:contains': 88,
+  'alias:contains': 84,
+  'identifier:contains': 82,
+  'name:contains': 78,
+  'sourceName:contains': 70,
+  'searchText:contains': 45,
+  'description:contains': 35,
+  'extra:contains': 30,
+} as const;
+
+type MatchTier = keyof typeof MATCH_TIER_SCORES;
+
+function textOf(value: unknown): string {
+  return typeof value === 'string' ? value.toLowerCase() : '';
+}
+
+function listOf(value: unknown): string[] {
+  return parseArray(value).map((item) => item.toLowerCase());
+}
+
+/**
+ * Replicates the 16-tier exact/contains scoring the metadata Cypher query used to compute over a
+ * full label scan - now run in JS over the already-small fulltext/id-index candidate set.
+ */
+function scoreEntityMatch(
+  props: Record<string, unknown>,
+  exactVariants: string[],
+  primaryQuery: string,
+): MatchTier[] {
+  const exactSet = new Set(exactVariants);
+  const displayName = textOf(props.displayName).trim();
+  const name = textOf(props.name).trim();
+  const symbol = textOf(props.symbol).trim();
+  const id = textOf(props.id).trim();
+  const searchTerms = listOf(props.searchTerms);
+  const sourceIds = listOf(props.sourceIds);
+  const sourceNames = listOf(props.sourceNames);
+  const description = textOf(props.description);
+  const searchText = textOf(props.searchText);
+  const extraJson = textOf(props.extraJson);
+
+  const matched: MatchTier[] = [];
+  const add = (condition: boolean, tier: MatchTier) => {
+    if (condition) {
+      matched.push(tier);
+    }
+  };
+
+  add(exactSet.has(displayName), 'displayName:exact');
+  add(exactSet.has(name), 'name:exact');
+  add(exactSet.has(symbol), 'symbol:exact');
+  add(exactSet.has(id), 'id:exact');
+  add(searchTerms.some((term) => exactSet.has(term.trim())), 'alias:exact');
+  add(sourceIds.some((term) => exactSet.has(term.trim())), 'identifier:exact');
+  add(sourceNames.some((term) => exactSet.has(term.trim())), 'sourceName:exact');
+  add(displayName.includes(primaryQuery), 'displayName:contains');
+  add(name.includes(primaryQuery), 'name:contains');
+  add(symbol.includes(primaryQuery), 'symbol:contains');
+  add(searchTerms.some((term) => term.includes(primaryQuery)), 'alias:contains');
+  add(sourceIds.some((term) => term.includes(primaryQuery)), 'identifier:contains');
+  add(sourceNames.some((term) => term.includes(primaryQuery)), 'sourceName:contains');
+  add(description.includes(primaryQuery), 'description:contains');
+  add(searchText.includes(primaryQuery), 'searchText:contains');
+  add(extraJson.includes(primaryQuery), 'extra:contains');
+
+  return matched;
+}
+
 function mapNode(node: Neo4jNode, degree = 0): OptimusNodeSummary {
   const props = node.properties as Record<string, unknown>;
   return {
@@ -541,6 +618,14 @@ export class OptimusKgService implements OnModuleInit {
       return [];
     }
 
+    const exactIdCandidates = Array.from(
+      new Set(
+        queries
+          .map((value) => value.trim())
+          .filter((value) => value.length > 0),
+      ),
+    );
+
     const cacheKey = this.cacheKey('resolve', {
       queries: normalizedQueries,
       limit: boundedLimit,
@@ -553,138 +638,91 @@ export class OptimusKgService implements OnModuleInit {
 
     const session = this.getSession();
     const fulltextQuery = buildFulltextQuery(primaryQuery);
+    // Fetch a wider fulltext pool than boundedLimit before the nodeTypes filter narrows it,
+    // so a type-scoped call doesn't starve for candidates.
+    const fulltextPoolLimit = neo4j.int(Math.min(boundedLimit * 5, 100));
 
     try {
-      const metadataResult = await session.run(
-        `
-          MATCH (n:Entity)
-          WHERE size($nodeTypes) = 0 OR n.typeName IN $nodeTypes OR n.typeCode IN $nodeTypes
-          WITH
-            n,
-            [match IN [
-              CASE WHEN toLower(trim(coalesce(n.displayName, ''))) IN $exactVariants THEN 'displayName:exact' END,
-              CASE WHEN toLower(trim(coalesce(n.name, ''))) IN $exactVariants THEN 'name:exact' END,
-              CASE WHEN toLower(trim(coalesce(n.symbol, ''))) IN $exactVariants THEN 'symbol:exact' END,
-              CASE WHEN toLower(trim(coalesce(n.id, ''))) IN $exactVariants THEN 'id:exact' END,
-              CASE WHEN any(term IN coalesce(n.searchTerms, []) WHERE toLower(trim(term)) IN $exactVariants) THEN 'alias:exact' END,
-              CASE WHEN any(term IN coalesce(n.sourceIds, []) WHERE toLower(trim(term)) IN $exactVariants) THEN 'identifier:exact' END,
-              CASE WHEN any(term IN coalesce(n.sourceNames, []) WHERE toLower(trim(term)) IN $exactVariants) THEN 'sourceName:exact' END,
-              CASE WHEN toLower(coalesce(n.displayName, '')) CONTAINS $primaryQuery THEN 'displayName:contains' END,
-              CASE WHEN toLower(coalesce(n.name, '')) CONTAINS $primaryQuery THEN 'name:contains' END,
-              CASE WHEN toLower(coalesce(n.symbol, '')) CONTAINS $primaryQuery THEN 'symbol:contains' END,
-              CASE WHEN any(term IN coalesce(n.searchTerms, []) WHERE toLower(term) CONTAINS $primaryQuery) THEN 'alias:contains' END,
-              CASE WHEN any(term IN coalesce(n.sourceIds, []) WHERE toLower(term) CONTAINS $primaryQuery) THEN 'identifier:contains' END,
-              CASE WHEN any(term IN coalesce(n.sourceNames, []) WHERE toLower(term) CONTAINS $primaryQuery) THEN 'sourceName:contains' END,
-              CASE WHEN toLower(coalesce(n.description, '')) CONTAINS $primaryQuery THEN 'description:contains' END,
-              CASE WHEN toLower(coalesce(n.searchText, '')) CONTAINS $primaryQuery THEN 'searchText:contains' END,
-              CASE WHEN toLower(coalesce(n.extraJson, '')) CONTAINS $primaryQuery THEN 'extra:contains' END
-            ] WHERE match IS NOT NULL] AS matchedOn
-          WITH
-            n,
-            matchedOn,
-            reduce(score = 0, match IN matchedOn |
-              score + CASE
-                WHEN match = 'displayName:exact' THEN 180
-                WHEN match = 'symbol:exact' THEN 170
-                WHEN match = 'id:exact' THEN 170
-                WHEN match = 'alias:exact' THEN 165
-                WHEN match = 'identifier:exact' THEN 165
-                WHEN match = 'name:exact' THEN 155
-                WHEN match = 'sourceName:exact' THEN 145
-                WHEN match = 'displayName:contains' THEN 90
-                WHEN match = 'symbol:contains' THEN 88
-                WHEN match = 'alias:contains' THEN 84
-                WHEN match = 'identifier:contains' THEN 82
-                WHEN match = 'name:contains' THEN 78
-                WHEN match = 'sourceName:contains' THEN 70
-                WHEN match = 'searchText:contains' THEN 45
-                WHEN match = 'description:contains' THEN 35
-                WHEN match = 'extra:contains' THEN 30
-                ELSE 0
-              END
-            ) AS score
-          WHERE score > 0
-          RETURN n, matchedOn, score
-          ORDER BY score DESC, size(matchedOn) DESC, size(coalesce(n.searchTerms, [])) DESC, coalesce(n.displayName, n.id)
-          LIMIT $limit
-        `,
-        {
-          exactVariants: normalizedQueries,
-          primaryQuery,
-          nodeTypes,
-          limit: neo4j.int(boundedLimit),
-        },
-      );
+      // Seeds the candidate set from the two indexed lookups we already have (fulltext index +
+      // entity_id_index) instead of a `MATCH (n:Entity)` label scan, then scores only that small
+      // set with the same match-tier logic as before.
+      let result: Awaited<ReturnType<typeof session.run>>;
+      try {
+        result = await session.run(
+          `
+            CALL db.index.fulltext.queryNodes($indexName, $fulltextQuery) YIELD node, score AS ftScore
+            WITH node AS n, ftScore
+            ORDER BY ftScore DESC
+            LIMIT $fulltextPoolLimit
+            RETURN n, ftScore
+            UNION
+            MATCH (n:Entity) WHERE n.id IN $exactIdCandidates
+            RETURN n, 0.0 AS ftScore
+          `,
+          {
+            indexName: FULLTEXT_INDEX,
+            fulltextQuery,
+            fulltextPoolLimit,
+            exactIdCandidates,
+          },
+        );
+      } catch {
+        // Malformed Lucene query syntax or similar - fall back to the exact-id index lookup only
+        // rather than a full label scan.
+        result = await session.run('MATCH (n:Entity) WHERE n.id IN $exactIdCandidates RETURN n, 0.0 AS ftScore', {
+          exactIdCandidates,
+        });
+      }
+
+      const candidateNodes = new Map<string, { node: Neo4jNode; ftScore: number }>();
+      for (const record of result.records) {
+        const node = record.get('n') as Neo4jNode;
+        const props = node.properties as Record<string, unknown>;
+        const id = String(props.id);
+        const ftScore = toNumber(record.get('ftScore'));
+        const existing = candidateNodes.get(id);
+        if (!existing || ftScore > existing.ftScore) {
+          candidateNodes.set(id, { node, ftScore });
+        }
+      }
 
       const merged = new Map<string, OptimusResolutionCandidate>();
 
-      for (const record of metadataResult.records) {
-        const node = record.get('n') as Neo4jNode;
+      for (const { node, ftScore } of candidateNodes.values()) {
         const props = node.properties as Record<string, unknown>;
-        const candidate: OptimusResolutionCandidate = {
-          id: String(props.id),
-          typeCode: String(props.typeCode),
-          typeName: String(props.typeName),
+        const typeName = String(props.typeName);
+        const typeCode = String(props.typeCode);
+        if (nodeTypes.length > 0 && !nodeTypes.includes(typeName) && !nodeTypes.includes(typeCode)) {
+          continue;
+        }
+
+        const matchTiers = scoreEntityMatch(props, normalizedQueries, primaryQuery);
+        const matchedOn: string[] = [...matchTiers];
+        const caseScore = matchTiers.reduce((score, match) => score + MATCH_TIER_SCORES[match], 0);
+        const fulltextScore = ftScore > 0 ? Math.max(1, Math.round(ftScore * 20)) : 0;
+
+        if (caseScore === 0 && fulltextScore === 0) {
+          continue;
+        }
+        if (fulltextScore > 0) {
+          matchedOn.push('fulltext');
+        }
+
+        const id = String(props.id);
+        merged.set(id, {
+          id,
+          typeCode,
+          typeName,
           displayName: String(props.displayName),
-          matchedOn: parseArray(record.get('matchedOn')),
-          score: toNumber(record.get('score')),
+          matchedOn,
+          score: Math.max(caseScore, fulltextScore),
           description:
             (typeof props.description === 'string' && props.description) || extractFunctionDescription(props),
           symbol: typeof props.symbol === 'string' ? props.symbol : undefined,
           aliases: parseArray(props.searchTerms),
           sourceIds: parseArray(props.sourceIds),
           sourceNames: parseArray(props.sourceNames),
-        };
-        merged.set(candidate.id, candidate);
-      }
-
-      try {
-        const fulltextResult = await session.run(
-          `
-            CALL db.index.fulltext.queryNodes($indexName, $query) YIELD node, score
-            WHERE size($nodeTypes) = 0 OR node.typeName IN $nodeTypes OR node.typeCode IN $nodeTypes
-            RETURN node, score
-            ORDER BY score DESC
-            LIMIT $limit
-          `,
-          {
-            indexName: FULLTEXT_INDEX,
-            query: fulltextQuery,
-            nodeTypes,
-            limit: neo4j.int(boundedLimit),
-          },
-        );
-
-        for (const record of fulltextResult.records) {
-          const node = record.get('node') as Neo4jNode;
-          const props = node.properties as Record<string, unknown>;
-          const id = String(props.id);
-          const fulltextScore = Math.max(1, Math.round(toNumber(record.get('score')) * 20));
-          const existing = merged.get(id);
-
-          if (existing) {
-            existing.score = Math.max(existing.score, fulltextScore);
-            existing.matchedOn = Array.from(new Set([...existing.matchedOn, 'fulltext']));
-            continue;
-          }
-
-          merged.set(id, {
-            id,
-            typeCode: String(props.typeCode),
-            typeName: String(props.typeName),
-            displayName: String(props.displayName),
-            matchedOn: ['fulltext'],
-            score: fulltextScore,
-            description:
-              (typeof props.description === 'string' && props.description) || extractFunctionDescription(props),
-            symbol: typeof props.symbol === 'string' ? props.symbol : undefined,
-            aliases: parseArray(props.searchTerms),
-            sourceIds: parseArray(props.sourceIds),
-            sourceNames: parseArray(props.sourceNames),
-          });
-        }
-      } catch {
-        // Ignore fulltext failures when exact metadata search succeeded.
+        });
       }
 
       const payload = [...merged.values()]
