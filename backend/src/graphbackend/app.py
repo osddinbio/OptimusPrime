@@ -12,13 +12,10 @@ from neo4j import GraphDatabase
 
 # load_dotenv()
 
-# URI = os.environ["NEO4J_URI_chat"]
-# USERNAME = os.environ["NEO4J_USERNAME"]
-# PASSWORD = os.environ["NEO4J_PASSWORD"]
 
-URI = "bolt://localhost:7687";
-USERNAME = "neo4j";
-PASSWORD = "password123";
+URI = os.environ.get("NEO4J_URI_chat", "bolt://localhost:7687")
+USERNAME = os.environ.get("NEO4J_USERNAME", "neo4j")
+PASSWORD = os.environ.get("NEO4J_PASSWORD", "password123")
 app = FastAPI()
 
 # --------------------------------------------------------

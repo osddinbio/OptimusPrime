@@ -1,10 +1,14 @@
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
+    PIP_DEFAULT_TIMEOUT=120 \
+    PIP_RETRIES=10 \
     TOOLUNIVERSE_LOG_LEVEL=WARNING
 
-RUN pip install --no-cache-dir tooluniverse
+# BuildKit cache mount instead of --no-cache-dir: tooluniverse pulls ~1GB of
+# wheels, so a dropped connection should resume, not start over.
+RUN --mount=type=cache,id=pip,target=/root/.cache/pip \
+    pip install tooluniverse
 
 EXPOSE 8000
 
