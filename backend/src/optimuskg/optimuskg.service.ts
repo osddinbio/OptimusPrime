@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Neo4jService } from '@/neo4j/neo4j.service';
 import { RedisService } from '@/redis/redis.service';
+import { selectSeedNeighbours, type SeedNeighbourRow } from './seed-neighbourhood';
 import neo4j, { type Node as Neo4jNode, type Relationship as Neo4jRelationship } from 'neo4j-driver';
 import { SessionMode } from 'neo4j-driver';
 
@@ -1072,6 +1073,98 @@ export class OptimusKgService implements OnModuleInit {
         centerNodeId: nodeId,
         radius: boundedRadius,
         truncated,
+      });
+    } finally {
+      await this.releaseSession(session);
+    }
+  }
+
+  /**
+   * Neighbourhood of each seed, trimmed to its most highly connected neighbours.
+   * Unlike expandSubgraph this ranks by the neighbour's own degree (the KG has no edge scores,
+   * so expandSubgraph's per-node LIMIT ends up alphabetical) and is bounded by the seed budget
+   * in seed-neighbourhood.ts rather than by the shared degree-limit clamp.
+   */
+  async seedNeighbourhoods(seedIds: string[], preferredTypes: string[] = []): Promise<SerializedGraphPayload> {
+    const boundedSeedIds = Array.from(new Set(seedIds.filter((seedId) => seedId.trim().length > 0)));
+    const emptyPayload = () =>
+      this.serializeGraph([], [], { expandedFromNodeIds: boundedSeedIds, radius: 1, truncated: false });
+
+    if (boundedSeedIds.length === 0) {
+      return emptyPayload();
+    }
+
+    const session = this.getSession();
+
+    try {
+      const rankResult = await session.run(
+        `
+          UNWIND $seedIds AS seedId
+          MATCH (s:Entity {id: seedId})--(t:Entity)
+          WITH seedId, s, t, COUNT { (t)--() } AS degree
+          RETURN seedId,
+                 COUNT { (s)--() } AS seedDegree,
+                 t.id AS id,
+                 coalesce(t.typeName, '') AS typeName,
+                 degree
+        `,
+        { seedIds: boundedSeedIds },
+        { timeout: this.expansionQueryTimeoutMs },
+      );
+
+      const seedDegrees = new Map<string, number>();
+      const rows: SeedNeighbourRow[] = rankResult.records.map((record) => {
+        const seedId = String(record.get('seedId'));
+        seedDegrees.set(seedId, toNumber(record.get('seedDegree')));
+        return {
+          seedId,
+          id: String(record.get('id')),
+          typeName: String(record.get('typeName')),
+          degree: toNumber(record.get('degree')),
+        };
+      });
+
+      const selected = selectSeedNeighbours(rows, preferredTypes);
+      if (selected.length === 0) {
+        return emptyPayload();
+      }
+
+      const degreeByNodeId = new Map<string, number>(seedDegrees);
+      for (const row of selected) {
+        degreeByNodeId.set(row.id, row.degree);
+      }
+
+      const hydrateResult = await session.run(
+        `
+          UNWIND $pairs AS pair
+          MATCH (s:Entity {id: pair.seedId})-[rel]-(t:Entity {id: pair.targetId})
+          RETURN s AS source, rel, t AS target
+        `,
+        { pairs: selected.map((row) => ({ seedId: row.seedId, targetId: row.id })) },
+        { timeout: this.expansionQueryTimeoutMs },
+      );
+
+      const nodesById = new Map<string, Neo4jNode>();
+      const edgesById = new Map<string, OptimusEdgeSummary>();
+      for (const record of hydrateResult.records) {
+        const source = record.get('source') as Neo4jNode;
+        const target = record.get('target') as Neo4jNode;
+        const relationship = record.get('rel') as Neo4jRelationship;
+        nodesById.set(String(source.properties.id), source);
+        nodesById.set(String(target.properties.id), target);
+        const edgeSummary = mapRelationship(relationship);
+        edgesById.set(edgeSummary.id, edgeSummary);
+      }
+
+      const nodes = [...nodesById.values()].map((node) =>
+        mapNode(node, degreeByNodeId.get(String(node.properties.id)) ?? 0),
+      );
+      const edges = [...edgesById.values()].filter((edge) => nodesById.has(edge.from) && nodesById.has(edge.to));
+
+      return this.serializeGraph(nodes, edges, {
+        expandedFromNodeIds: boundedSeedIds,
+        radius: 1,
+        truncated: false,
       });
     } finally {
       await this.releaseSession(session);

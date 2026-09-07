@@ -231,6 +231,7 @@ type GraphBuildTelemetry = {
     kind: ExtractedItemKind;
   }>;
   matchedEntities: MatchedEntityTelemetry[];
+  seedNeighbourCounts?: Array<{ seedId: string; keptNeighbours: number }>;
   candidateMatches: CandidateGroup[];
   primarySeeds: AcceptedSeed[];
   relatedCandidates: AcceptedSeed[];
@@ -832,16 +833,30 @@ export class ExploreAnswerNetworkService {
       rawGraph = await this.ensureAnchorNodesInGraph(rawGraph, stored.primarySeeds);
     }
 
+    // Seeds keep their most highly connected neighbours: fetched separately and force-kept through selection.
+    const seedNeighbourTypes = this.mergeUnique(stored.intent.focusNodeTypes, stored.intent.preferredExpansionTypes);
+    const seedNeighbourhood = await this.optimusKgService.seedNeighbourhoods(anchorNodeIds, seedNeighbourTypes);
+    rawGraph = this.mergeGraphs(rawGraph, seedNeighbourhood);
+    const seedNeighbourIds = seedNeighbourhood.nodes.map((node) => node.key);
+    const seedNeighbourCounts = anchorNodeIds.map((seedId) => ({
+      seedId,
+      keptNeighbours: new Set(
+        seedNeighbourhood.edges
+          .filter((edge) => edge.source === seedId || edge.target === seedId)
+          .map((edge) => (edge.source === seedId ? edge.target : edge.source)),
+      ).size,
+    }));
+
     const rankingContext = this.createGraphRankingContext(rawGraph, anchorNodeIds);
     const rankedCandidates = this.rankExpansionCandidates(rawGraph, stored, rankingContext);
 
     let selection = this.selectExpansionNodes(rawGraph, rankedCandidates, stored.intent, rankingContext, false);
-    let graph = this.filterGraphToSelection(rawGraph, selection.selectedNodeIds, radius);
+    let graph = this.filterGraphToSelection(rawGraph, this.mergeUnique(selection.selectedNodeIds, seedNeighbourIds), radius);
     let validation = this.validateGraphBuild(graph, stored.primarySeeds, stored.intent, false);
 
     if (!validation.passed && (!validation.intentCoverage || !validation.relevanceCheck)) {
       selection = this.selectExpansionNodes(rawGraph, rankedCandidates, stored.intent, rankingContext, true);
-      graph = this.filterGraphToSelection(rawGraph, selection.selectedNodeIds, radius);
+      graph = this.filterGraphToSelection(rawGraph, this.mergeUnique(selection.selectedNodeIds, seedNeighbourIds), radius);
       validation = this.validateGraphBuild(graph, stored.primarySeeds, stored.intent, true);
     }
 
@@ -867,6 +882,7 @@ export class ExploreAnswerNetworkService {
       warnings: validation.passed ? [] : validation.reasons,
       telemetry: {
         ...stored.telemetry,
+        seedNeighbourCounts,
         primarySeeds: stored.primarySeeds,
         relatedCandidates: stored.relatedCandidates,
         resolvedSeeds: stored.primarySeeds,
@@ -924,6 +940,16 @@ export class ExploreAnswerNetworkService {
     return {
       ...graph,
       nodes: [...graph.nodes, ...missingNodes],
+    };
+  }
+
+  private mergeGraphs(base: SerializedGraphPayload, extra: SerializedGraphPayload): SerializedGraphPayload {
+    const nodeKeys = new Set(base.nodes.map((node) => node.key));
+    const edgeKeys = new Set(base.edges.map((edge) => edge.key));
+    return {
+      ...base,
+      nodes: [...base.nodes, ...extra.nodes.filter((node) => !nodeKeys.has(node.key))],
+      edges: [...base.edges, ...extra.edges.filter((edge) => !edgeKeys.has(edge.key))],
     };
   }
 

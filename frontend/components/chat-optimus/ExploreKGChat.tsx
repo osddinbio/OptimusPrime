@@ -254,7 +254,7 @@ type BuildNetworkResponse = {
 };
 
 type AssistantNetworkState = {
-  status: 'preparing' | 'ready' | 'empty' | 'error' | 'building';
+  status: 'preparing' | 'ready' | 'empty' | 'error' | 'building' | 'built';
   query: string;
   answer: string;
   preparationId?: string;
@@ -417,6 +417,7 @@ export function ExploreKGChat() {
   const [networkByMessageId, setNetworkByMessageId] = React.useState<Record<string, AssistantNetworkState>>({});
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const preparedAssistantIds = React.useRef(new Set<string>());
+  const buildPromises = React.useRef(new Map<string, Promise<BuildNetworkResponse>>());
   const messagesRef = React.useRef<ExploreChatMessage[]>([]);
 
   const sessionId = React.useMemo(() => generateSessionId(), []);
@@ -471,6 +472,25 @@ export function ExploreKGChat() {
     createCheckpoint(messages.length - 1);
   }, [checkpoints, createCheckpoint, messages, status]);
 
+  const ensureBuiltNetwork = React.useCallback(
+    (preparationId: string) => {
+      const cached = buildPromises.current.get(preparationId);
+      if (cached) {
+        return cached;
+      }
+
+      const promise = postJson<BuildNetworkResponse>('/graph-agent/explore/build-network', {
+        preparationId,
+        sessionId,
+      });
+      buildPromises.current.set(preparationId, promise);
+      // drop failures so a later click retries instead of replaying the error
+      promise.catch(() => buildPromises.current.delete(preparationId));
+      return promise;
+    },
+    [sessionId],
+  );
+
   const prepareAnswerNetwork = React.useCallback(
     async (assistantMessageId: string, query: string, answer: string, biomedicalAnswer?: BiomedicalAnswerPayload) => {
       try {
@@ -495,6 +515,12 @@ export function ExploreKGChat() {
             errorMessage: undefined,
           },
         }));
+
+        if (payload.primarySeeds.length > 0) {
+          // only the latest prepared answer stays preloaded
+          buildPromises.current.clear();
+          void ensureBuiltNetwork(payload.preparationId).catch(() => {});
+        }
       } catch (error) {
         setNetworkByMessageId((prev) => ({
           ...prev,
@@ -506,7 +532,7 @@ export function ExploreKGChat() {
         }));
       }
     },
-    [model, sessionId],
+    [ensureBuiltNetwork, model, sessionId],
   );
 
   React.useEffect(() => {
@@ -577,6 +603,7 @@ export function ExploreKGChat() {
     setCheckpoints([]);
     setNetworkByMessageId({});
     preparedAssistantIds.current.clear();
+    buildPromises.current.clear();
     setIsChatOpen(false);
   };
 
@@ -596,6 +623,8 @@ export function ExploreKGChat() {
         return;
       }
 
+      const alreadyBuilt = prepared.status === 'built';
+
       setNetworkByMessageId((prev) => ({
         ...prev,
         [assistantMessageId]: {
@@ -606,10 +635,7 @@ export function ExploreKGChat() {
       }));
 
       try {
-        const payload = await postJson<BuildNetworkResponse>('/graph-agent/explore/build-network', {
-          preparationId: prepared.preparationId,
-          sessionId,
-        });
+        const payload = await ensureBuiltNetwork(prepared.preparationId);
 
         await clearPersistedKnowledgeGraph();
 
@@ -623,12 +649,22 @@ export function ExploreKGChat() {
         });
 
         window.open('/knowledge-graph-optimus', '_blank', 'noopener,noreferrer');
+
+        // 'built' both re-enables the button and flips it to "View Network" for reopening
+        setNetworkByMessageId((prev) => ({
+          ...prev,
+          [assistantMessageId]: {
+            ...prev[assistantMessageId],
+            status: 'built',
+            errorMessage: undefined,
+          },
+        }));
       } catch (error) {
         setNetworkByMessageId((prev) => ({
           ...prev,
           [assistantMessageId]: {
             ...prev[assistantMessageId],
-            status: 'ready',
+            status: alreadyBuilt ? 'built' : 'ready',
             errorMessage: formatGraphAgentErrorMessage(error, 'Failed to build network.'),
           },
         }));
@@ -638,7 +674,7 @@ export function ExploreKGChat() {
         });
       }
     },
-    [model, networkByMessageId, sessionId],
+    [ensureBuiltNetwork, model, networkByMessageId],
   );
 
   const renderPreparedNetworkAction = (message: UIMessage) => {
@@ -696,7 +732,7 @@ export function ExploreKGChat() {
             ) : (
               <DatabaseIcon className='size-4' />
             )}
-            View Network
+            {prepared.status === 'building' ? 'Building Network' : prepared.status === 'built' ? 'View Network' : 'Build Network'}
             <ArrowRightIcon className='size-4' />
           </Button>
           <span className='text-slate-500 text-xs'>Prepared from {seedSummary}</span>
