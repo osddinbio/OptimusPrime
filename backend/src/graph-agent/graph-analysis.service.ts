@@ -1207,7 +1207,7 @@ export class GraphAnalysisService {
     let records: Array<{ get(key: string): unknown }> = [];
     let directionUsed = directions[0];
 
-    const session = this.neo4jService.getSession();
+    const session = this.neo4jService.getOptimusSession();
     try {
       for (const candidateDirection of directions) {
         const pattern =
@@ -1238,7 +1238,7 @@ export class GraphAnalysisService {
         }
       }
     } finally {
-      await this.neo4jService.releaseSession(session);
+      await this.neo4jService.releaseOptimusSession(session);
     }
 
     if (records.length === 0) {
@@ -1326,7 +1326,7 @@ export class GraphAnalysisService {
     const sourceId = dedupedNodeIds[0] ?? '';
     const excludedNodeIds = dedupedNodeIds.slice(1);
 
-    const session = this.neo4jService.getSession();
+    const session = this.neo4jService.getOptimusSession();
     try {
       const result = await session.run(
         `
@@ -1429,7 +1429,7 @@ export class GraphAnalysisService {
         warnings: items.length === 0 ? [`No ${title.toLowerCase()} were found for the selected anchors.`] : [],
       };
     } finally {
-      await this.neo4jService.releaseSession(session);
+      await this.neo4jService.releaseOptimusSession(session);
     }
   }
 
@@ -1441,7 +1441,7 @@ export class GraphAnalysisService {
   ) {
     const dedupedNodeIds = this.dedupeIds(nodeIds);
     const dedupedEdgeIds = this.dedupeIds(edgeIds);
-    const session = this.neo4jService.getSession();
+    const session = this.neo4jService.getOptimusSession();
 
     try {
       const nodeResult = dedupedNodeIds.length
@@ -1511,7 +1511,7 @@ export class GraphAnalysisService {
         relationships,
       };
     } finally {
-      await this.neo4jService.releaseSession(session);
+      await this.neo4jService.releaseOptimusSession(session);
     }
   }
 
@@ -2158,7 +2158,7 @@ export class GraphAnalysisService {
       };
     }
 
-    const session = this.neo4jService.getSession();
+    const session = this.neo4jService.getOptimusSession();
     try {
       const result = await session.run(
         `
@@ -2254,7 +2254,7 @@ export class GraphAnalysisService {
         warnings: items.length === 0 ? [`No ${title.toLowerCase()} results were found for the current node set.`] : [],
       };
     } finally {
-      await this.neo4jService.releaseSession(session);
+      await this.neo4jService.releaseOptimusSession(session);
     }
   }
 }

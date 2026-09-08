@@ -100,7 +100,7 @@ export class GraphMaterializationService {
   private async loadNodeSetSubgraph(nodeIds: string[], edgeIds: string[], limit: number) {
     const dedupedNodeIds = this.dedupeIds(nodeIds);
     const dedupedEdgeIds = this.dedupeIds(edgeIds);
-    const session = this.neo4jService.getSession();
+    const session = this.neo4jService.getOptimusSession();
 
     try {
       const nodeResult = dedupedNodeIds.length
@@ -170,7 +170,7 @@ export class GraphMaterializationService {
         relationships,
       };
     } finally {
-      await this.neo4jService.releaseSession(session);
+      await this.neo4jService.releaseOptimusSession(session);
     }
   }
 }

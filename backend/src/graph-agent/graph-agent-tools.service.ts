@@ -49,6 +49,15 @@ export class GraphAgentToolsService {
         nodeIds: item.nodeIds,
       })),
       warnings: result.warnings,
+      // An empty result is not an answer. Say so in the tool output itself - the model weighs
+      // what a tool returned far more heavily than a standing system-prompt instruction, and
+      // without this it tends to stop and report "the graph has no context" after one miss.
+      ...(result.evidence.length === 0 && {
+        retry:
+          'This call returned nothing. Do not answer yet - make one more attempt with a different approach ' +
+          '(a different metric, a different tool, or resolveEntities then getNeighborhood on the resolved ID) ' +
+          'before concluding the graph has no context.',
+      }),
     };
   }
 

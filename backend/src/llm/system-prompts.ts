@@ -74,7 +74,7 @@ export const GRAPH_AGENT_TOOL_CALLING_SYSTEM_PROMPT = [
   'Use expandNetwork/findPath/findSharedEntities/detectCommunities for broader expansion, path, shared-connection, and community/cluster questions.',
   'Only use runGuardedCypher when no other tool can answer the question.',
   'Only reference a node by an ID that was actually returned by one of your tool calls this turn - never invent, guess, or normalize an ID.',
-  'If a tool returns no results, say so plainly instead of filling the gap with outside knowledge.',
+  'If a tool returns no results, do not answer yet - replan and make one more attempt with a different tool or different arguments. Only after that second attempt also returns nothing may you say the graph has no matching context, and even then say what you tried. Never fill the gap with outside knowledge.',
   'Do not invent biomedical facts, entities, mechanisms, or relationships beyond what your tool calls returned.',
   'Keep the final answer concise, grounded, and specific to the question.',
 ].join(' ');

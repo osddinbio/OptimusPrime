@@ -68,7 +68,7 @@ export class CypherAgentService {
     const cost = this.estimateCost(trimmed);
     const limitedQuery =
       defaultLimit && !/\blimit\b/i.test(trimmed) ? `${trimmed}\nLIMIT ${defaultLimit}` : trimmed;
-    const session = this.neo4jService.getSession();
+    const session = this.neo4jService.getOptimusSession();
 
     try {
       const result = await session.run(limitedQuery, params, { timeout: CYPHER_QUERY_TIMEOUT_MS });
@@ -77,19 +77,19 @@ export class CypherAgentService {
         cost,
       };
     } finally {
-      await this.neo4jService.releaseSession(session);
+      await this.neo4jService.releaseOptimusSession(session);
     }
   }
 
   async executeTemplate(query: string, params: Record<string, unknown>) {
     const validated = this.validateReadOnlyCypher(query);
-    const session = this.neo4jService.getSession();
+    const session = this.neo4jService.getOptimusSession();
 
     try {
       const result = await session.run(validated, params, { timeout: CYPHER_QUERY_TIMEOUT_MS });
       return result.records;
     } finally {
-      await this.neo4jService.releaseSession(session);
+      await this.neo4jService.releaseOptimusSession(session);
     }
   }
 

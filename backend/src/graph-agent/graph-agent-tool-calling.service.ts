@@ -139,7 +139,7 @@ export class GraphAgentToolCallingService {
               summary:
                 result.evidence.length > 0
                   ? `${label} returned ${result.evidence.length} evidence item(s).`
-                  : `${label} returned no results.`,
+                  : `${label} returned no results - the agent will retry with a different approach.`,
               details: { warnings: result.warnings },
             });
           },
@@ -161,8 +161,18 @@ export class GraphAgentToolCallingService {
           apiKey,
           reasoningLevel: 'low',
           stopWhen: stepCountIs(MAX_TOOL_CALL_STEPS),
-          prepareStep: ({ stepNumber }) =>
-            stepNumber === MAX_TOOL_CALL_STEPS - 1 ? { toolChoice: 'none' as const } : undefined,
+          prepareStep: ({ stepNumber }: { stepNumber: number }) => {
+            if (stepNumber === MAX_TOOL_CALL_STEPS - 1) {
+              return { toolChoice: 'none' as const };
+            }
+            // One forced replan: the first tool round came back with zero evidence, so make the
+            // model try something different instead of answering "the graph has no context".
+            // Forced once only - a genuinely empty graph costs one extra call, not five.
+            if (stepNumber === 1 && toolCallCount > 0 && accumulatedItems.length === 0) {
+              return { toolChoice: 'required' as const };
+            }
+            return undefined;
+          },
           onStepFinish: ({ toolCalls }: { toolCalls: unknown[] }) => {
             toolCallCount += toolCalls?.length ?? 0;
           },

@@ -12,6 +12,7 @@ export class Neo4jService implements OnModuleInit, OnModuleDestroy {
   private readonly sessionPools = new Map<string, Session[]>();
   private readonly MAX_POOL_SIZE: number;
   private readonly KEY_EXPIRY: number;
+  private readonly optimusDatabase: string;
 
   constructor(
     @Inject(NEO4J_CONFIG) private readonly config: Neo4jConfig,
@@ -21,6 +22,7 @@ export class Neo4jService implements OnModuleInit, OnModuleDestroy {
   ) {
     this.MAX_POOL_SIZE = this.configService.get<number>('NEO4J_MAX_POOL_SIZE') ?? 10;
     this.KEY_EXPIRY = this.configService.get<number>('REDIS_KEY_EXPIRY') ?? 120;
+    this.optimusDatabase = this.configService.get<string>('OPTIMUSKG_NEO4J_DATABASE', 'optimus');
   }
 
   async onModuleInit() {
@@ -113,5 +115,16 @@ export class Neo4jService implements OnModuleInit, OnModuleDestroy {
     } else {
       await session.close();
     }
+  }
+
+  // The Optimus knowledge graph (:Entity nodes) lives in its own database, separate from the
+  // app-wide default (:Gene/:Disease). Anything querying :Entity must go through this pair -
+  // both halves, or the session lands back in the wrong pool (pool key is `${mode}:${database}`).
+  getOptimusSession(mode: SessionMode = 'READ'): Session {
+    return this.getSession(mode, this.optimusDatabase);
+  }
+
+  async releaseOptimusSession(session: Session, mode: SessionMode = 'READ') {
+    await this.releaseSession(session, mode, this.optimusDatabase);
   }
 }

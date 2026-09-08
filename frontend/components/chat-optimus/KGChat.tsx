@@ -1449,7 +1449,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                 {message.role === 'assistant' && !hasTextPart && debugSteps.length > 0 && (
                   <>
                     <ExecutionPlan plan={evidencePart?.data.plan ?? []} debugSteps={debugSteps} defaultOpen />
-                    {/* <ActivityTimeline steps={debugSteps} defaultOpen /> */}
+                    <ActivityTimeline steps={debugSteps} defaultOpen />
                   </>
                 )}
                 {hasAttachments && (
