@@ -36,10 +36,18 @@ export function KGNetworkInfo() {
   const [allNodes, setAllNodes] = useState<NodeData[]>([]);
   const [allEdges, setAllEdges] = useState<EdgeData[]>([]);
 
-  // Clear stale calculation tables when selection context modifications execute
+  // Drop cached tables when the graph itself changes. Selection changes only invalidate the
+  // connected-edge list - allNodes/allEdges describe the whole graph, and rebuilding them on
+  // every node click threw away an O(V + E) scan for nothing.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: counts are the invalidation trigger
   useEffect(() => {
     setAllNodes([]);
     setAllEdges([]);
+    setConnectedEdges([]);
+  }, [totalNodes, totalEdges]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: selection is the invalidation trigger
+  useEffect(() => {
     setConnectedEdges([]);
   }, [selectedNodes]);
 

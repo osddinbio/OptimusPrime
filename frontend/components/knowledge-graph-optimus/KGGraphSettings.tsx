@@ -1,11 +1,19 @@
 'use client';
 
 import { useSetSettings, useSigma } from '@react-sigma/core';
+import type EventEmitter from 'events';
 import { useEffect, useState } from 'react';
 import { FADED_EDGE_COLOR, HIGHLIGHTED_EDGE_COLOR } from '@/lib/data';
-import { applySmartBorderTreatment, generateTypeColorMap } from '@/lib/graph';
+import { applySmartBorderTreatment, generateTypeColorMap, labelBudgetForNodeCount } from '@/lib/graph';
 import { useKGStore } from '@/lib/hooks';
 import type { EdgeAttributes, NodeAttributes } from '@/lib/interface';
+
+const MAX_LABEL_LENGTH = 25;
+
+function truncateLabel(label: string | undefined) {
+  if (!label) return label;
+  return label.length > MAX_LABEL_LENGTH ? `${label.substring(0, MAX_LABEL_LENGTH)}...` : label;
+}
 
 /**
  * KnowledgeGraphSettings
@@ -32,6 +40,37 @@ export function KGGraphSettings({
     sigma.on('leaveNode', () => setHoveredNode(null));
   }, [sigma]);
 
+  const defaultLabelDensity = useKGStore(state => state.defaultLabelDensity);
+  const defaultLabelThreshold = useKGStore(state => state.defaultLabelThreshold);
+
+  // Seed the label budget from graph size whenever a graph finishes loading. Sigma ships
+  // defaults tuned for small graphs; at 400+ nodes they render an unreadable pile of overlapping
+  // text. The right panel's Label Density slider overrides this and pins the manual value.
+  useEffect(() => {
+    const handleLoaded = () => {
+      if (!useKGStore.getState().labelAutoTuned) return;
+      const budget = labelBudgetForNodeCount(sigma.getGraph().order);
+      useKGStore.setState({
+        defaultLabelDensity: budget.labelDensity,
+        defaultLabelThreshold: budget.labelRenderedSizeThreshold,
+      });
+    };
+
+    (sigma as EventEmitter).on('loaded', handleLoaded);
+    return () => {
+      (sigma as EventEmitter).off('loaded', handleLoaded);
+    };
+  }, [sigma]);
+
+  // Push the (auto or manual) label budget into Sigma.
+  useEffect(() => {
+    sigma.setSettings({
+      labelDensity: defaultLabelDensity,
+      labelRenderedSizeThreshold: defaultLabelThreshold,
+    });
+    sigma.refresh();
+  }, [sigma, defaultLabelDensity, defaultLabelThreshold]);
+
   // Track active property nodeTypes for label hiding
   const activePropertyNodeTypes = useKGStore(state => state.activePropertyNodeTypes);
 
@@ -45,30 +84,36 @@ export function KGGraphSettings({
   }, [graph, activePropertyNodeTypes]);
 
   // Node and edge reducers for positioning and highlighting
-  // biome-ignore lint/correctness/useExhaustiveDependencies: not needed
+  // biome-ignore lint/correctness/useExhaustiveDependencies: graph is derived from the stable sigma instance
   useEffect(() => {
+    // Resolve the hovered node's neighbourhood ONCE per hover instead of once per node per frame.
+    // graph.neighbors()/graph.extremities() allocate a fresh array on every call, so calling them
+    // inside the reducers made hovering a high-degree hub O(V * degree) allocations per frame.
+    const neighborNodes = new Set<string>();
+    const hoveredEdges = new Set<string>();
+
+    if (hoveredNode && graph.hasNode(hoveredNode)) {
+      graph.forEachNeighbor(hoveredNode, neighbor => {
+        neighborNodes.add(neighbor);
+      });
+      graph.forEachEdge(hoveredNode, edge => {
+        hoveredEdges.add(edge);
+      });
+    }
+
     setSettings({
       nodeReducer(node, data) {
-        // Assign random x/y positions if not set (required for Sigma rendering)
-        if (!data.x) data.x = Math.random() * 1000;
-        if (!data.y) data.y = Math.random() * 1000;
+        // Assign random x/y positions if not set (required for Sigma rendering).
+        // Sigma hands the reducer a shallow copy, so this never persists - guard on the type
+        // rather than falsiness, otherwise a node sitting at exactly x/y === 0 gets a brand new
+        // random position on every single frame.
+        if (typeof data.x !== 'number') data.x = Math.random() * 1000;
+        if (typeof data.y !== 'number') data.y = Math.random() * 1000;
 
         const isHoveredOrClicked = node === hoveredNode || clickedNodesRef?.current.has(node);
         const isSearched = highlightedNodesRef?.current.has(node);
         const nodeType = (data.nodeType as string) || '';
-
-        // Store original label reference
         const originalLabel = data.originalLabel || data.label;
-        if (!data.originalLabel) {
-          data.originalLabel = originalLabel; // Store once for future reference
-        }
-
-        // Truncate long labels to prevent overlap (max 25 characters)
-        const maxLabelLength = 25;
-        const truncateLabel = (label: string | undefined) => {
-          if (!label) return label;
-          return label.length > maxLabelLength ? `${label.substring(0, maxLabelLength)}...` : label;
-        };
 
         // Hide labels for non-active node types when a property is applied (unless hovered/clicked/searched)
         // Note: Selection plugin handles its own visual updates via graph.updateNodeAttributes
@@ -86,12 +131,14 @@ export function KGGraphSettings({
             data.highlighted = true;
             data.label = originalLabel;
             data.forceLabel = true; // Force label to show
-          } else if (!data.hidden && highlightNeighborNodes && graph.neighbors(hoveredNode).includes(node)) {
-            // Neighbors of hovered node - set to border type, show truncated label
+          } else if (!data.hidden && highlightNeighborNodes && neighborNodes.has(node)) {
+            // Neighbors of hovered node - set to border type, show truncated label.
+            // No forceLabel here: a 200-neighbour hub would force 200 node labels and, through
+            // sigma's edgeLabelsToDisplayFromNodes, their edge labels too. The label grid picks
+            // which of these actually fit.
             data.type = 'border';
             data.highlighted = true;
             data.label = truncateLabel(originalLabel);
-            data.forceLabel = true; // Force label to show
           } else {
             // Fade other nodes
             data.color = '#E2E2E2';
@@ -113,7 +160,7 @@ export function KGGraphSettings({
       edgeReducer(edge, data) {
         // Highlight edges connected to hovered node
         if (hoveredNode) {
-          if (graph.extremities(edge).includes(hoveredNode)) {
+          if (hoveredEdges.has(edge)) {
             data.color = HIGHLIGHTED_EDGE_COLOR;
             data.zIndex = 100;
           } else {
@@ -123,7 +170,7 @@ export function KGGraphSettings({
         return data;
       },
     });
-  }, [hoveredNode, setSettings, clickedNodesRef, activePropertyNodeTypes]);
+  }, [hoveredNode, setSettings, clickedNodesRef, highlightedNodesRef, activePropertyNodeTypes, highlightNeighborNodes]);
 
   return null;
 }

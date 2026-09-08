@@ -2,7 +2,8 @@ import type EventEmitter from 'events';
 import type Graph from 'graphology';
 import type Sigma from 'sigma';
 import { fitViewportToNodes } from '@sigma/utils';
-import { applyKnowledgeGraphStyling, kgStatisticsGenerator } from '@/lib/graph';
+import { applyKnowledgeGraphStyling } from '@/lib/graph';
+import { mergeMetadata, splitGraphPayload } from '@/lib/graph/kg-node-store';
 import { useKGStore, useStore } from '@/lib/hooks';
 import { NETWORK_STORAGE_KEYS } from '@/lib/interface/knowledge-graph';
 import type { EdgeAttributes, NodeAttributes } from '@/lib/interface';
@@ -286,14 +287,37 @@ function mergeEdge(
   graph.addEdgeWithKey(key, source, target, attributes);
 }
 
+/** Marker for the split {graph, metadata} record shape. Absent on records written before it. */
+export const KNOWLEDGE_GRAPH_RECORD_VERSION = 2;
+
+export interface PersistedKnowledgeGraph {
+  version: typeof KNOWLEDGE_GRAPH_RECORD_VERSION;
+  graph: SerializedGraphPayload;
+  nodeMetadata: Record<string, Record<string, unknown>>;
+  edgeMetadata: Record<string, Record<string, unknown>>;
+}
+
 export async function persistKnowledgeGraphPayload(payload: SerializedGraphPayload) {
   const store = await openDB('network', 'readwrite');
   if (!store) {
     return;
   }
 
+  // Split here rather than at the call sites so a fat payload persisted from anywhere (e.g. the
+  // chat flow) still lands on disk in the lean shape. When the graph has already been split the
+  // extraction is a no-op and the store map below supplies the metadata.
+  const { renderPayload, nodeMetadata, edgeMetadata } = splitGraphPayload(payload);
+  const state = useKGStore.getState();
+
+  const record: PersistedKnowledgeGraph = {
+    version: KNOWLEDGE_GRAPH_RECORD_VERSION,
+    graph: renderPayload,
+    nodeMetadata: { ...state.nodeMetadata, ...nodeMetadata },
+    edgeMetadata: { ...state.edgeMetadata, ...edgeMetadata },
+  };
+
   const transactionDone = idbTransactionDone(store.transaction);
-  await idbRequestToPromise(store.put(payload, NETWORK_STORAGE_KEYS.KNOWLEDGE_GRAPH));
+  await idbRequestToPromise(store.put(record, NETWORK_STORAGE_KEYS.KNOWLEDGE_GRAPH));
   await transactionDone;
 }
 
@@ -304,6 +328,8 @@ async function persistGraph(graph: Graph<NodeAttributes, EdgeAttributes>) {
 function resetKnowledgeGraphState() {
   useKGStore.setState((state) => ({
     activePropertyNodeTypes: [],
+    nodeMetadata: {},
+    edgeMetadata: {},
     nodePropertyData: {},
     kgPropertyOptions: {},
     selectedNodes: [],
@@ -351,16 +377,19 @@ async function finalizeGraph(
 ) {
   ensureVisibleNodePositions(graph);
   await applyKnowledgeGraphStyling(graph);
-  const statistics = kgStatisticsGenerator(graph);
 
+  // Node/edge counts are cheap; the centrality math is not. betweenness, closeness and
+  // diameter are each O(V*(V+E)) and used to run synchronously right here - blocking the main
+  // thread for hundreds of ms before the first frame, on every load AND every merge, to produce
+  // numbers only the Statistics tab reads. KGStatisticsTab already computes them on first open
+  // whenever statisticsComputed is false, so flagging it is all this needs to do.
   useKGStore.setState({
-    statisticsComputed: true,
+    statisticsComputed: false,
     nodeSearchQuery: highlightNodeIds.join(', '),
     networkStatistics: {
       ...useKGStore.getState().networkStatistics,
       totalNodes: graph.order,
       totalEdges: graph.size,
-      ...statistics,
     },
   });
 
@@ -454,13 +483,16 @@ function clearPathHighlight(
 
 export async function applyOptimusGraph(
   sigma: Sigma<NodeAttributes, EdgeAttributes>,
-  payload: SerializedGraphPayload,
+  rawPayload: SerializedGraphPayload,
   mode: 'replace' | 'merge',
   highlightNodeIds: string[] = [],
   focusMode: 'highlighted' | 'fit-viewport' = 'highlighted',
 ) {
   const graph = sigma.getGraph();
   clearPathHighlight(graph);
+
+  // Peel the heavy metadata off before any of it reaches graphology - see lib/graph/kg-node-store.
+  const { renderPayload: payload, nodeMetadata, edgeMetadata } = splitGraphPayload(rawPayload);
 
   if (mode === 'replace') {
     graph.clear();
@@ -481,6 +513,8 @@ export async function applyOptimusGraph(
 
     mergeEdge(graph, edge.key, edge.source, edge.target, edge.attributes, edge.undirected);
   }
+
+  mergeMetadata(nodeMetadata, edgeMetadata);
 
   await finalizeGraph(sigma, graph, highlightNodeIds, focusMode);
 }

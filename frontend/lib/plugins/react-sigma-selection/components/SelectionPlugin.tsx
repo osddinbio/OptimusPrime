@@ -4,7 +4,7 @@ import { useSigma } from '@react-sigma/core';
 import type { Quadtree } from 'd3-quadtree';
 import type AbstractGraph from 'graphology-types';
 import type { Attributes } from 'graphology-types';
-import { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useImperativeHandle, useRef, useState } from 'react';
 import { createBoxSelectionHandlers } from '../createBoxSelectionHandlers';
 import { createLassoSelectionHandlers } from '../createLassoSelectionHandlers';
 import { buildSpatialIndex } from '../spatial-index';
@@ -55,19 +55,10 @@ export function SelectionPlugin(props: SelectionPluginConfig & { ref?: React.Ref
     autoRegisterEvents,
   };
 
-  // Initialize shared spatial index on each render
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only once
-  useEffect(() => {
-    const listener = () => {
-      const graph = sigma.getGraph();
-      spatialIndexRef.current = buildSpatialIndex(graph);
-    };
-    sigma.on('afterRender', listener);
-
-    return () => {
-      sigma.off('afterRender', listener);
-    };
-  }, []);
+  // The spatial index is only read while a box/lasso drag is in flight, so it is built on
+  // mousedown (see getEventHandlers below) rather than rebuilt on every afterRender - the old
+  // listener re-walked every node and re-built the quadtree on every frame of every pan, zoom
+  // and layout tick, whether or not selection mode was even active.
 
   // Apply visual updates to selected nodes
   const applySelectionVisuals = (nodeIds: string[]) => {
@@ -145,15 +136,25 @@ export function SelectionPlugin(props: SelectionPluginConfig & { ref?: React.Ref
         },
       };
 
-      if (activeMode === 'box') {
-        return createBoxSelectionHandlers(sigma, wrappedConfig, boxStateRef.current, spatialIndexRef);
-      }
+      const handlers =
+        activeMode === 'box'
+          ? createBoxSelectionHandlers(sigma, wrappedConfig, boxStateRef.current, spatialIndexRef)
+          : activeMode === 'lasso'
+            ? createLassoSelectionHandlers(sigma, wrappedConfig, lassoStateRef.current, spatialIndexRef)
+            : null;
 
-      if (activeMode === 'lasso') {
-        return createLassoSelectionHandlers(sigma, wrappedConfig, lassoStateRef.current, spatialIndexRef);
-      }
+      if (!handlers) return null;
 
-      return null;
+      // Build the quadtree once, at the start of the drag. Node positions do not change while a
+      // selection drag is in flight (node dragging is disabled in selection mode), so one build
+      // per drag is enough.
+      return {
+        ...handlers,
+        mousedown: (e) => {
+          spatialIndexRef.current = buildSpatialIndex(sigma.getGraph());
+          handlers.mousedown(e);
+        },
+      };
     },
   }));
 

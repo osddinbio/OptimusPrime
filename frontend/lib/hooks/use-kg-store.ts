@@ -80,6 +80,17 @@ export interface KGStore {
   defaultLabelDensity: number;
 
   /**
+   * Minimum rendered node size for a label to be drawn (sigma's labelRenderedSizeThreshold)
+   */
+  defaultLabelThreshold: number;
+
+  /**
+   * True while defaultLabelDensity/defaultLabelThreshold are derived from graph size.
+   * Flipped to false the moment the user touches the Label Density control, so their value sticks.
+   */
+  labelAutoTuned: boolean;
+
+  /**
    * Default label size of the graph
    */
   defaultLabelSize: number;
@@ -188,6 +199,18 @@ export interface KGStore {
   };
 
   /**
+   * Full node metadata by id (aliases, source arrays, ontology, transcripts, `extra`, ...).
+   * Kept out of the graph so Sigma never copies it during indexation. Read it through
+   * getNodeMetadata() in lib/graph/kg-node-store, which falls back to graph attributes.
+   */
+  nodeMetadata: Record<string, Record<string, unknown>>;
+
+  /**
+   * Full edge metadata by id. See nodeMetadata.
+   */
+  edgeMetadata: Record<string, Record<string, unknown>>;
+
+  /**
    * Node property data: nodeId -> propertyName -> value
    * Stores both file-uploaded and backend-fetched properties for non-Gene nodes
    */
@@ -262,6 +285,8 @@ export const useKGStore = create<KGStore>(set => ({
   },
   defaultNodeSize: 5,
   defaultLabelDensity: 1.5,
+  defaultLabelThreshold: 3,
+  labelAutoTuned: true,
   defaultLabelSize: 8,
   selectedNodes: [],
   selectedEdges: [],
@@ -328,6 +353,8 @@ export const useKGStore = create<KGStore>(set => ({
     seedNodeProximityCutOff: 0,
     nodeDegreeProperty: 'Node Degree',
   },
+  nodeMetadata: {},
+  edgeMetadata: {},
   nodePropertyData: {},
   kgPropertyOptions: {},
   selectedNodeSizeProperty: '',

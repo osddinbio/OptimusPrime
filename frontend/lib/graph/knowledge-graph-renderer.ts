@@ -109,7 +109,25 @@ export function getCurvature(index: number, maxIndex: number): number {
  * - Top 50 types by count get colors from the dynamic palette
  * - Remaining types get the default color
  */
-export function generateTypeColorMap(graph: Graph<NodeAttributes, EdgeAttributes, Attributes>): Map<string, string> {
+/**
+ * Memo for generateTypeColorMap. The map only changes when the set of nodeTypes in the graph
+ * changes (a load, or a community-detection reset), but the function was being called on hot
+ * paths - most damagingly from restoreNodeType(), which runs once per neighbour on deselect and
+ * twice per edge on every leaveEdge, making each of those O(V).
+ */
+const typeColorMapCache = new WeakMap<object, Map<string, string>>();
+
+/** Drop the cached type -> color map for a graph after its node types change. */
+export function invalidateTypeColorMap(graph: Graph<NodeAttributes, EdgeAttributes, Attributes>): void {
+  typeColorMapCache.delete(graph);
+}
+
+export function generateTypeColorMap(
+  graph: Graph<NodeAttributes, EdgeAttributes, Attributes>,
+): Map<string, string> {
+  const cached = typeColorMapCache.get(graph);
+  if (cached) return cached;
+
   // Count occurrences of each type
   const typeCounts = new Map<string, number>();
   graph.forEachNode((_, attributes) => {
@@ -138,6 +156,7 @@ export function generateTypeColorMap(graph: Graph<NodeAttributes, EdgeAttributes
     }
   }
 
+  typeColorMapCache.set(graph, colorMap);
   return colorMap;
 }
 
@@ -150,6 +169,9 @@ export function generateTypeColorMap(graph: Graph<NodeAttributes, EdgeAttributes
 export async function applyKnowledgeGraphStyling(
   graph: Graph<NodeAttributes, EdgeAttributes, Attributes>,
 ): Promise<void> {
+  // A load or merge can introduce new node types, so drop the memo before rebuilding it.
+  invalidateTypeColorMap(graph);
+
   // Generate dynamic color mapping for all node types
   const typeColorMap = generateTypeColorMap(graph);
 
@@ -231,9 +253,18 @@ export async function applyKnowledgeGraphStyling(
     // biome-ignore lint/suspicious/noExplicitAny: Dynamic attribute setting requires any type
     graph.setEdgeAttribute(edge, 'type', edgeType as any);
     graph.setEdgeAttribute(edge, 'curvature', curvature);
+    // Clear any `forceLabel` baked into a previously-persisted graph (see the note below).
+    if (attributes.forceLabel) {
+      graph.removeEdgeAttribute(edge, 'forceLabel');
+    }
+
     if (relationshipLabel) {
+      // NOTE: deliberately no `forceLabel` here. Sigma's renderEdgeLabels() appends every
+      // force-labelled edge to the draw list unconditionally, with no viewport cull, so forcing
+      // all of them cost a canvas fillText plus three object spreads per edge per frame.
+      // Without it Sigma falls back to edgeLabelsToDisplayFromNodes(): edge labels show for the
+      // hovered/highlighted node's edges, and the Label Density control actually governs them.
       graph.setEdgeAttribute(edge, 'label', relationshipLabel);
-      graph.setEdgeAttribute(edge, 'forceLabel', true);
     }
 
     // Set default color if not present
@@ -317,4 +348,29 @@ export function applySmartBorderTreatment(
 
     return attr;
   });
+}
+
+/**
+ * Label budget derived from graph size.
+ *
+ * Sigma's label grid keeps roughly `labelDensity` labels per grid cell and skips any node whose
+ * rendered size is under `labelRenderedSizeThreshold`. Both defaults were tuned for the small
+ * graphs the KG view originally shipped with; at 400+ nodes they produce an unreadable pile of
+ * overlapping text and a full canvas text pass every frame. These tiers are the starting point -
+ * the right-panel Label Density slider still overrides them.
+ */
+export const LABEL_DENSITY_TIERS: Array<{
+  maxNodes: number;
+  labelDensity: number;
+  labelRenderedSizeThreshold: number;
+}> = [
+  { maxNodes: 150, labelDensity: 2.5, labelRenderedSizeThreshold: 3 },
+  { maxNodes: 400, labelDensity: 2.0, labelRenderedSizeThreshold: 4 },
+  { maxNodes: 800, labelDensity: 1.5, labelRenderedSizeThreshold: 6 },
+  { maxNodes: Number.POSITIVE_INFINITY, labelDensity: 1.0, labelRenderedSizeThreshold: 8 },
+];
+
+export function labelBudgetForNodeCount(nodeCount: number) {
+  const tier = LABEL_DENSITY_TIERS.find(({ maxNodes }) => nodeCount <= maxNodes);
+  return tier ?? LABEL_DENSITY_TIERS[LABEL_DENSITY_TIERS.length - 1];
 }

@@ -3,6 +3,7 @@
 import type { CheckedState } from '@radix-ui/react-checkbox';
 import { ChevronsUpDownIcon, HelpCircleIcon, SlidersHorizontalIcon } from 'lucide-react';
 import { useEffect, useId } from 'react';
+import { labelBudgetForNodeCount } from '@/lib/graph';
 import type { KGStore } from '@/lib/hooks';
 import { useKGStore } from '@/lib/hooks';
 import { Button } from '../ui/button';
@@ -18,6 +19,7 @@ export function KGNetworkStyle() {
   const defaultNodeSize = useKGStore(state => state.defaultNodeSize);
   const defaultLabelDensity = useKGStore(state => state.defaultLabelDensity);
   const defaultLabelSize = useKGStore(state => state.defaultLabelSize);
+  const labelAutoTuned = useKGStore(state => state.labelAutoTuned);
   const showEdgeColor = useKGStore(state => state.showEdgeColor);
   const edgeOpacity = useKGStore(state => state.edgeOpacity);
   const edgeWidth = useKGStore(state => state.edgeWidth);
@@ -33,6 +35,10 @@ export function KGNetworkStyle() {
 
   const handleDefaultChange = (value: number | string, key: keyof KGStore) => {
     useKGStore.setState({ [key]: value });
+    // A manual Label Density edit opts this graph out of size-based auto-tuning until reset.
+    if (key === 'defaultLabelDensity') {
+      useKGStore.setState({ labelAutoTuned: false });
+    }
   };
 
   const defaultNodeSizeId = useId();
@@ -44,12 +50,9 @@ export function KGNetworkStyle() {
   const highlightNeighborNodesId = useId();
   const proportionalSizingId = useId();
 
-  // Apply label density changes to Sigma instance
-  useEffect(() => {
-    sigmaInstance?.setSettings({
-      labelDensity: defaultLabelDensity,
-    });
-  }, [defaultLabelDensity, sigmaInstance]);
+  // NOTE: the label-density effects live in KGGraphSettings, not here. This panel sits inside a
+  // collapsed SectionModule (defaultOpen={false}) so it is not mounted on load - anything that
+  // has to react to a graph loading must live in an always-mounted component.
 
   // Apply label size changes to Sigma instance
   useEffect(() => {
@@ -249,6 +252,24 @@ export function KGNetworkStyle() {
                     >
                       Label Density
                     </Label>
+                    {!labelAutoTuned && (
+                      <Button
+                        variant='ghost'
+                        size='sm'
+                        className='h-5 px-1 text-[10px] text-primary'
+                        onClick={() => {
+                          const order = sigmaInstance?.getGraph().order ?? 0;
+                          const budget = labelBudgetForNodeCount(order);
+                          useKGStore.setState({
+                            labelAutoTuned: true,
+                            defaultLabelDensity: budget.labelDensity,
+                            defaultLabelThreshold: budget.labelRenderedSizeThreshold,
+                          });
+                        }}
+                      >
+                        Reset to auto
+                      </Button>
+                    )}
                     <Input
                       type='number'
                       className='h-6 w-12 border-gray-200 p-0.5 text-center text-xs focus-visible:ring-primary'

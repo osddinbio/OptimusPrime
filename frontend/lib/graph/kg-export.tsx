@@ -5,6 +5,7 @@ import type Sigma from 'sigma';
 import { toast } from 'sonner';
 import type { EdgeAttributes, NodeAttributes } from '@/lib/interface';
 import { downloadFile } from '@/lib/utils';
+import { getEdgeMetadata, getNodeMetadata } from './kg-node-store';
 
 /**
  * Export knowledge graph in multiple formats
@@ -34,8 +35,21 @@ export function exportKnowledgeGraph(
         break;
       }
       case 'json': {
+        // A JSON export is the "give me everything" format, so re-attach the metadata that lives
+        // in the store rather than on the graph (see lib/graph/kg-node-store).
         const jsonData = graph.export();
-        downloadFile(JSON.stringify(jsonData, null, 2), 'knowledge-graph.json');
+        const fullData = {
+          ...jsonData,
+          nodes: jsonData.nodes.map(node => ({
+            ...node,
+            attributes: { ...node.attributes, ...getNodeMetadata(node.key, graph) },
+          })),
+          edges: jsonData.edges.map(edge => ({
+            ...edge,
+            attributes: { ...edge.attributes, ...(edge.key ? getEdgeMetadata(edge.key, graph) : undefined) },
+          })),
+        };
+        downloadFile(JSON.stringify(fullData, null, 2), 'knowledge-graph.json');
         break;
       }
       case 'gexf': {

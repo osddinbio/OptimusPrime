@@ -52,6 +52,23 @@ type WorkerMessage = InitMessage | UpdateSettingsMessage | ControlMessage;
 let simulation: Simulation<WorkerNode, SimulationLinkDatum<WorkerNode>> | null = null;
 let nodes: WorkerNode[] = [];
 let edges: SimulationLinkDatum<WorkerNode>[] = [];
+let idsSent = false;
+let finished = false;
+let stopTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * d3's simulation.stop() does NOT dispatch 'end', so the hard-stop timer below has to announce
+ * it itself - otherwise the main thread never gets its final full refresh or camera fit.
+ */
+function finish() {
+  if (finished) return;
+  finished = true;
+  if (stopTimer) {
+    clearTimeout(stopTimer);
+    stopTimer = null;
+  }
+  self.postMessage({ type: 'end' });
+}
 
 function createSimulation(settings: InitMessage['settings']) {
   simulation = forceSimulation<WorkerNode, SimulationLinkDatum<WorkerNode>>(nodes)
@@ -64,18 +81,28 @@ function createSimulation(settings: InitMessage['settings']) {
     .force('charge', forceManyBody().strength(settings.chargeStrength).theta(0.8))
     .force('collide', forceCollide(settings.collideRadius))
     .on('tick', () => {
-      // Send position updates back to main thread
-      self.postMessage({
+      // Ship positions as a transferable Float32Array instead of structured-cloning an array of
+      // V objects ~60 times a second. `ids` only rides along on the first tick of a run; the main
+      // thread caches the id -> slot mapping from it.
+      const positions = new Float32Array(nodes.length * 2);
+      for (let i = 0; i < nodes.length; i += 1) {
+        positions[i * 2] = nodes[i].x ?? 0;
+        positions[i * 2 + 1] = nodes[i].y ?? 0;
+      }
+
+      const payload: { type: string; positions: Float32Array; ids?: string[] } = {
         type: 'tick',
-        positions: nodes.map(node => ({
-          ID: node.ID,
-          x: node.x,
-          y: node.y,
-        })),
-      });
+        positions,
+      };
+      if (!idsSent) {
+        payload.ids = nodes.map(node => node.ID);
+        idsSent = true;
+      }
+
+      self.postMessage(payload, [positions.buffer]);
     })
     .on('end', () => {
-      self.postMessage({ type: 'end' });
+      finish();
     });
 }
 
@@ -90,16 +117,23 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
         target: edge.target,
       }));
 
+      idsSent = false;
+      finished = false;
+      if (stopTimer) clearTimeout(stopTimer);
+
       createSimulation(data.settings);
 
-      // Auto-stop based on node count
+      // Hard ceiling only - d3 normally fires `end` on its own once alpha decays below alphaMin.
+      // The old ladder ran 15-30s for small graphs, which is 15-30s of the main thread applying
+      // positions and refreshing sigma while the user waits.
       const nodeCount = nodes.length;
-      const autoStopDelay = nodeCount > 1000 ? 5000 : nodeCount > 500 ? 10000 : nodeCount > 100 ? 15000 : 30000;
+      const autoStopDelay = nodeCount > 1000 ? 5000 : 8000;
 
       simulation?.alpha(1).restart();
 
-      setTimeout(() => {
+      stopTimer = setTimeout(() => {
         simulation?.stop();
+        finish();
       }, autoStopDelay);
 
       break;
@@ -115,16 +149,19 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
         );
         simulation.force('collide', forceCollide(data.settings.collideRadius));
         simulation.force('charge', forceManyBody().strength(data.settings.chargeStrength).theta(0.8));
+        finished = false;
         simulation.alpha(0.3).restart();
       }
       break;
 
     case 'start':
+      finished = false;
       simulation?.alpha(1).restart();
       break;
 
     case 'stop':
       simulation?.stop();
+      finish();
       break;
   }
 };

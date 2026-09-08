@@ -15,6 +15,7 @@ __pycache__/
 
 FEATURES.txt
 DemandKG
+docker-build.ps1
 
 graphify-out
 .agents

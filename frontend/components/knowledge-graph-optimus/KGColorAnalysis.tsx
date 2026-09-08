@@ -23,27 +23,19 @@ export function KGColorAnalysis() {
   const radioOptions = useStore(state => state.radioOptions);
   // KG-specific properties
   const nodePropertyData = useKGStore(state => state.nodePropertyData);
-  const showEdgeColor = useKGStore(state => state.showEdgeColor);
   const edgeOpacity = useKGStore(state => state.edgeOpacity);
   const graph = useSigma<NodeAttributes, EdgeAttributes>().getGraph();
   // Edge coloring
   useEffect(() => {
     if (!graph) return;
-    if (showEdgeColor) {
-      // KG doesn't have scores - keep default edge color
-      const opacityChangedColor = DEFAULT_EDGE_COLOR.replace(/[\d.]+\)$/, `${edgeOpacity})`);
-      graph.updateEachEdgeAttributes((_edge, attr) => {
-        attr.color = opacityChangedColor;
-        return attr;
-      });
-    } else {
-      const opacityChangedColor = DEFAULT_EDGE_COLOR.replace(/[\d.]+\)$/, `${edgeOpacity})`);
-      graph.updateEachEdgeAttributes((_edge, attr) => {
-        attr.color = opacityChangedColor;
-        return attr;
-      });
-    }
-  }, [showEdgeColor, edgeOpacity, graph]);
+    // KG edges have no score to colour by, so showEdgeColor makes no difference here - both
+    // branches of the old if/else did exactly this. Only opacity actually varies.
+    const opacityChangedColor = DEFAULT_EDGE_COLOR.replace(/[\d.]+\)$/, `${edgeOpacity})`);
+    graph.updateEachEdgeAttributes((_edge, attr) => {
+      attr.color = opacityChangedColor;
+      return attr;
+    });
+  }, [edgeOpacity, graph]);
 
   // Reset color when selection cleared
   useEffect(() => {

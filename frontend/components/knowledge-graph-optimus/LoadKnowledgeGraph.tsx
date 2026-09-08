@@ -9,6 +9,12 @@ import { toast } from 'sonner';
 import { applyKnowledgeGraphStyling } from '@/lib/graph';
 import { useKGStore } from '@/lib/hooks';
 import { NETWORK_STORAGE_KEYS } from '@/lib/interface/knowledge-graph';
+import { splitGraphPayload } from '@/lib/graph/kg-node-store';
+import {
+  KNOWLEDGE_GRAPH_RECORD_VERSION,
+  type PersistedKnowledgeGraph,
+  type SerializedGraphPayload,
+} from '@/lib/optimuskg';
 import { openDB } from '@/lib/utils';
 import { Spinner } from '../ui/spinner';
 
@@ -44,11 +50,48 @@ export function LoadKnowledgeGraph() {
         req.onsuccess = async () => {
           if (abortController.signal.aborted) return;
 
-          const serializedGraph = req.result as SerializedGraph | undefined;
+          // Two on-disk shapes: the current {version, graph, nodeMetadata, edgeMetadata} record,
+          // and the legacy one where the payload *was* the serialized graph with all metadata
+          // still inlined in the node attributes. getNodeMetadata() falls back to graph
+          // attributes, so a legacy record still resolves every field.
+          const record = req.result as PersistedKnowledgeGraph | SerializedGraph | undefined;
+
+          if (!record) {
+            setLoading(false);
+            return;
+          }
+
+          const isSplitRecord =
+            typeof record === 'object' &&
+            (record as PersistedKnowledgeGraph).version === KNOWLEDGE_GRAPH_RECORD_VERSION;
+
+          const serializedGraph = (
+            isSplitRecord ? (record as PersistedKnowledgeGraph).graph : record
+          ) as SerializedGraph | undefined;
 
           if (!serializedGraph) {
             setLoading(false);
             return;
+          }
+
+          let graphPayload = serializedGraph;
+
+          if (isSplitRecord) {
+            const split = record as PersistedKnowledgeGraph;
+            useKGStore.setState({
+              nodeMetadata: split.nodeMetadata ?? {},
+              edgeMetadata: split.edgeMetadata ?? {},
+            });
+          } else {
+            // Legacy record: the metadata is still inlined in the node attributes. Split it here
+            // so a reload does not put the fat objects back into the graph - otherwise every
+            // page refresh would undo the separation for the rest of the session.
+            const split = splitGraphPayload(serializedGraph as unknown as SerializedGraphPayload);
+            graphPayload = split.renderPayload as unknown as SerializedGraph;
+            useKGStore.setState({
+              nodeMetadata: split.nodeMetadata,
+              edgeMetadata: split.edgeMetadata,
+            });
           }
 
           // Validate graph structure
@@ -62,8 +105,8 @@ export function LoadKnowledgeGraph() {
 
           // Create graph with options from serialized data
           // This respects multi-edge, self-loop, and type settings
-          const graph = new Graph(serializedGraph.options);
-          graph.import(serializedGraph);
+          const graph = new Graph(graphPayload.options);
+          graph.import(graphPayload);
 
           // Apply knowledge graph styling
           await applyKnowledgeGraphStyling(graph);

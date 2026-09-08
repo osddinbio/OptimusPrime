@@ -19,6 +19,7 @@ import { betweenness, closeness, eigenvector } from 'graphology-metrics/centrali
 import { density, diameter } from 'graphology-metrics/graph';
 import { allSimplePaths } from 'graphology-simple-path';
 import type { GeneProperties, NodeColorType, NodeSizeType } from './data';
+import { getNodeMetadata } from './graph/kg-node-store';
 import { useKGStore } from './hooks/use-kg-store';
 import { useStore } from './hooks/use-store';
 import type { RadioOptions } from './interface';
@@ -314,7 +315,7 @@ export function getNodeProperties(
       label: attrs.label,
       nodeType: attrs.nodeType,
       degree: graph.degree(nodeId),
-      ...attrs,
+      ...getNodeMetadata(nodeId, graph),
     };
 
     // Get KG-specific properties
@@ -532,6 +533,8 @@ export function filterSubgraph(input: FilterSubgraphInput, context: ToolContext)
   const matchingNodes: string[] = [];
   const matchingEdges: string[] = [];
 
+  const nodeMetadataById = context.store.nodeMetadata;
+
   // Filter nodes
   graph.forEachNode((nodeId, attrs) => {
     // CRITICAL: Skip hidden nodes
@@ -545,7 +548,10 @@ export function filterSubgraph(input: FilterSubgraphInput, context: ToolContext)
 
     if (propertyConditions && matches) {
       for (const condition of propertyConditions) {
-        const value = attrs[condition.property];
+        // Conditions can name a field that now lives in the metadata store rather than on the
+        // graph (aliases, sourceIds, extra, ...). Indexed directly instead of via
+        // getNodeMetadata() to avoid an object spread per node across the whole graph.
+        const value = attrs[condition.property] ?? nodeMetadataById[nodeId]?.[condition.property];
         if (value === undefined) {
           matches = false;
           break;
@@ -1769,7 +1775,7 @@ export function clickNode(input: ClickNodeInput, context: ToolContext): ToolResu
 
   // Get properties
   // biome-ignore lint/suspicious/noExplicitAny: Node properties can be of any type
-  const properties: Record<string, any> = { ...attrs };
+  const properties: Record<string, any> = { ...getNodeMetadata(nodeId, graph) };
   const kgProps = store.nodePropertyData[nodeId];
   if (kgProps) {
     Object.assign(properties, kgProps);
@@ -1866,7 +1872,7 @@ export function selectMultipleNodes(
       nodeType: attrs.nodeType || 'Unknown',
       degree: graph.degree(id),
       // biome-ignore lint/suspicious/noExplicitAny: Node properties can be of any type
-      properties: attrs as Record<string, any>,
+      properties: getNodeMetadata(id, graph) as Record<string, any>,
     };
   });
 

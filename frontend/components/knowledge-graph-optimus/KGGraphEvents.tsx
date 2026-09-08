@@ -3,9 +3,10 @@
 import { useCamera, useRegisterEvents, useSigma } from '@react-sigma/core';
 import type EventEmitter from 'events';
 import type Graph from 'graphology';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { HIGHLIGHTED_EDGE_COLOR } from '@/lib/data';
 import { normalizeGraphSelection } from '@/lib/graph/selection-context';
+import { getEdgeMetadata, getNodeMetadata } from '@/lib/graph/kg-node-store';
 import { FADED_NODE_COLOR, generateTypeColorMap } from '@/lib/graph/knowledge-graph-renderer';
 import { useKGStore } from '@/lib/hooks';
 import type { EdgeAttributes, NodeAttributes } from '@/lib/interface';
@@ -482,29 +483,42 @@ export function KGGraphEvents({
   // Prepare data for popups
   const graph = sigma.getGraph();
 
-  const nodePopupData = clickedNode
-    ? {
-        id: clickedNode,
-        attributes: graph.getNodeAttributes(clickedNode),
-        connectedEdges: graph.edges(clickedNode).map(edge => ({
-          edge,
-          source: graph.source(edge),
-          target: graph.target(edge),
-          attributes: graph.getEdgeAttributes(edge),
-        })),
-      }
-    : undefined;
+  // Memoised on the clicked id: this component re-renders on every selection/search store change,
+  // and rebuilding one object per connected edge each time meant a 300-degree hub allocated 300
+  // objects on renders that had nothing to do with the popup.
+  // getNodeMetadata/getEdgeMetadata return the complete record - the heavy fields now live in the
+  // metadata store rather than on the graph (see lib/graph/kg-node-store).
+  const nodePopupData = useMemo(
+    () =>
+      clickedNode && graph.hasNode(clickedNode)
+        ? {
+            id: clickedNode,
+            attributes: getNodeMetadata(clickedNode, graph) as NodeAttributes,
+            connectedEdges: graph.edges(clickedNode).map(edge => ({
+              edge,
+              source: graph.source(edge),
+              target: graph.target(edge),
+              attributes: getEdgeMetadata(edge, graph) as EdgeAttributes,
+            })),
+          }
+        : undefined,
+    [clickedNode, graph],
+  );
 
-  const edgePopupData = clickedEdge
-    ? {
-        edge: clickedEdge,
-        source: graph.source(clickedEdge),
-        target: graph.target(clickedEdge),
-        sourceAttributes: graph.getNodeAttributes(graph.source(clickedEdge)),
-        targetAttributes: graph.getNodeAttributes(graph.target(clickedEdge)),
-        edgeAttributes: graph.getEdgeAttributes(clickedEdge),
-      }
-    : undefined;
+  const edgePopupData = useMemo(
+    () =>
+      clickedEdge && graph.hasEdge(clickedEdge)
+        ? {
+            edge: clickedEdge,
+            source: graph.source(clickedEdge),
+            target: graph.target(clickedEdge),
+            sourceAttributes: getNodeMetadata(graph.source(clickedEdge), graph) as NodeAttributes,
+            targetAttributes: getNodeMetadata(graph.target(clickedEdge), graph) as NodeAttributes,
+            edgeAttributes: getEdgeMetadata(clickedEdge, graph) as EdgeAttributes,
+          }
+        : undefined,
+    [clickedEdge, graph],
+  );
 
   return (
     <>
