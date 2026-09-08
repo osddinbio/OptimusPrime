@@ -1449,7 +1449,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                 {message.role === 'assistant' && !hasTextPart && debugSteps.length > 0 && (
                   <>
                     <ExecutionPlan plan={evidencePart?.data.plan ?? []} debugSteps={debugSteps} defaultOpen />
-                    <ActivityTimeline steps={debugSteps} defaultOpen />
+                    {/* <ActivityTimeline steps={debugSteps} defaultOpen /> */}
                   </>
                 )}
                 {hasAttachments && (
@@ -1525,7 +1525,9 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                       return null;
                   }
                 })}
-                {message.role === 'assistant' && (
+                {/* Mirror of the live block above: exactly one of the two is mounted, so the
+                    timeline never appears twice for the same message. */}
+                {message.role === 'assistant' && hasTextPart && (
                   <>
                     <ReasoningEvidenceDisclosure
                       message={message}
