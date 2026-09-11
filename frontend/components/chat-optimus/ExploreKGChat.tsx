@@ -14,6 +14,8 @@ import {
   MessageCircleIcon,
   RefreshCcwIcon,
   Trash2Icon,
+  CopyIcon,
+  LightbulbIcon
 } from 'lucide-react';
 import Link from 'next/link';
 import React from 'react';
@@ -73,6 +75,7 @@ import {
   PromptInputSubmit,
   PromptInputTextarea,
   PromptInputTools,
+  usePromptInputController,
 } from '../ai-elements/prompt-input';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '../ai-elements/reasoning';
 
@@ -394,8 +397,35 @@ function toGraphAgentMessages(
   });
 }
 
+function PromptInputValueSync({ value }: { value: string }) {
+  const controller = usePromptInputController();
+
+  React.useEffect(() => {
+    if (controller.textInput.value !== value) {
+      controller.textInput.setInput(value);
+    }
+  }, [controller, value]);
+
+  return null;
+}
+
+const EXPLORE_EXAMPLE_PROMPTS = [
+  'What is the role of BRCA1 in breast cancer?',
+  "Find proteins associated with Alzheimer's disease.",
+  'Which pathways involve TP53?',
+  'Show me the drug targets for type 2 diabetes.',
+  'What genes and proteins are linked to Parkinson’s disease?',
+  'Which drugs target EGFR and what cancers are they used for?',
+  'Explore the relationship between APOE and Alzheimer’s disease.',
+  'What pathways connect inflammation to rheumatoid arthritis?',
+  'Find biomarkers associated with lung cancer.',
+  'Which genes are involved in the COVID-19 immune response?',
+];
+
 export function ExploreKGChat() {
   const [isChatOpen, setIsChatOpen] = React.useState(false);
+  const [draftText, setDraftText] = React.useState('');
+  const [promptsDialogOpen, setPromptsDialogOpen] = React.useState(false);
   const {
     apiDialogOpen,
     apiKeyInput,
@@ -936,13 +966,60 @@ export function ExploreKGChat() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        <Dialog open={promptsDialogOpen} onOpenChange={setPromptsDialogOpen}>
+          <DialogContent className='max-w-xl'>
+            <DialogHeader>
+              <DialogTitle>Example Prompts</DialogTitle>
+              <DialogDescription>
+                Not sure where to start? Try one of these example prompts to explore the knowledge graph.
+              </DialogDescription>
+            </DialogHeader>
+            <div className='max-h-[60vh] overflow-y-auto pr-1'>
+              <div className='flex flex-col gap-2'>
+                {EXPLORE_EXAMPLE_PROMPTS.map((prompt, idx) => (
+                  <div key={idx} className='flex items-center justify-between rounded-md border p-3 hover:bg-slate-50'>
+                    <span className='text-sm text-slate-700'>{prompt}</span>
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='sm'
+                      onClick={() => {
+                        setDraftText(prompt);
+                        setPromptsDialogOpen(false);
+                        textareaRef.current?.focus();
+                      }}
+                      title='Copy to input'
+                    >
+                      <CopyIcon className='size-4' />
+                      <span className='ml-1 hidden sm:inline'>Use</span>
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type='button' variant='outline' onClick={() => setPromptsDialogOpen(false)}>
+                Close
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        <PromptInputValueSync value={draftText} />
         <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
           <PromptInputAttachments>{(attachment) => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
           <PromptInputBody>
-            <PromptInputTextarea ref={textareaRef} disabled={status === 'error'} />
+            <PromptInputTextarea 
+              ref={textareaRef} 
+              disabled={status === 'error'} 
+              onChange={(e) => setDraftText(e.target.value)}
+            />
           </PromptInputBody>
           <PromptInputFooter>
             <PromptInputTools>
+              <PromptInputButton type='button' onClick={() => setPromptsDialogOpen(true)} title='Example Prompts'>
+                <LightbulbIcon className='size-4' />
+                <span className='hidden sm:inline'>#Examples</span>
+              </PromptInputButton>
               <PromptInputActionMenu>
                 <PromptInputActionMenuTrigger />
                 <PromptInputActionMenuContent>

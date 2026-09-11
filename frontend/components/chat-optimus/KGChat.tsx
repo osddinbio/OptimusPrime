@@ -2,7 +2,7 @@
 
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
-import { BookmarkIcon, BugIcon, CheckIcon, ChevronDownIcon, CrownIcon, KeyRoundIcon, LightbulbIcon, Loader2Icon, RefreshCcwIcon } from 'lucide-react';
+import { BookmarkIcon, BugIcon, CheckIcon, ChevronDownIcon, CrownIcon, KeyRoundIcon, LightbulbIcon, Loader2Icon, RefreshCcwIcon, CopyIcon } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import React from 'react';
 import { toast } from 'sonner';
@@ -1065,12 +1065,22 @@ function buildGraphAgentContext(
   };
 }
 
+const EXAMPLE_PROMPTS = [
+  "What is the role of BRCA1 in breast cancer?",
+  "Find proteins associated with Alzheimer's disease.",
+  "Which pathways involve TP53?",
+  "Show me the drug targets for diabetes.",
+  "What pathways connect these nodes?",
+  "Which diseases are linked to these entities?",
+];
+
 export function KGChat({ onChatOpen, children }: KGChatProps) {
   const router = useRouter();
   const pathname = usePathname();
   const isKnowledgeGraphRoute = pathname === '/knowledge-graph' || pathname === '/knowledge-graph-optimus';
   const [checkpoints, setCheckpoints] = React.useState<CheckpointType[]>([]);
   const [draftText, setDraftText] = React.useState('');
+  const [promptsDialogOpen, setPromptsDialogOpen] = React.useState(false);
   const [handoffState, setHandoffState] = React.useState<null | { message: string }>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const processedActionIds = React.useRef<Set<string>>(new Set());
@@ -1622,6 +1632,42 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        <Dialog open={promptsDialogOpen} onOpenChange={setPromptsDialogOpen}>
+          <DialogContent className='max-w-xl'>
+            <DialogHeader>
+              <DialogTitle>Example Prompts</DialogTitle>
+              <DialogDescription>
+                Not sure where to start? Try one of these example prompts to explore the knowledge graph.
+              </DialogDescription>
+            </DialogHeader>
+            <div className='flex flex-col gap-2'>
+              {EXAMPLE_PROMPTS.map((prompt, idx) => (
+                <div key={idx} className='flex items-center justify-between rounded-md border p-3 hover:bg-slate-50'>
+                  <span className='text-sm text-slate-700'>{prompt}</span>
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='sm'
+                    onClick={() => {
+                      setDraftText(prompt);
+                      setPromptsDialogOpen(false);
+                      textareaRef.current?.focus();
+                    }}
+                    title='Copy to input'
+                  >
+                    <CopyIcon className='size-4' />
+                    <span className='ml-1 hidden sm:inline'>Copy</span>
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <DialogFooter>
+              <Button type='button' variant='outline' onClick={() => setPromptsDialogOpen(false)}>
+                Close
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         <PromptInputValueSync value={draftText} />
         <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
           <PromptInputAttachments>{(attachment) => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
@@ -1634,6 +1680,9 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           </PromptInputBody>
           <PromptInputFooter>
             <PromptInputTools>
+              <PromptInputButton type='button' onClick={() => setPromptsDialogOpen(true)} title='Example Prompts'>
+                <LightbulbIcon className='size-4' />
+              </PromptInputButton>
               <PromptInputActionMenu>
                 <PromptInputActionMenuTrigger />
                 <PromptInputActionMenuContent>
