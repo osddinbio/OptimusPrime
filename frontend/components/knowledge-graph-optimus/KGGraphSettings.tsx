@@ -96,12 +96,33 @@ export function KGGraphSettings({
   const activePropertyNodeTypes = useKGStore(state => state.activePropertyNodeTypes);
 
   useEffect(() => {
-    if (!graph || graph.order === 0) return;
-    // Generate type color map for consistent colors
-    const typeColorMap = generateTypeColorMap(graph);
+    if (!graph) return;
 
-    // Apply smart border treatment based on active properties
-    applySmartBorderTreatment(graph, activePropertyNodeTypes, typeColorMap);
+    const repaint = () => {
+      if (graph.order === 0) return;
+      const typeColorMap = generateTypeColorMap(graph);
+      applySmartBorderTreatment(graph, activePropertyNodeTypes, typeColorMap);
+    };
+
+    repaint();
+    // Expand/path/etc mutate the same graphology instance in place (no React re-render), so the
+    // effect above alone never reruns for newly merged nodes - they'd stay stuck on the flat
+    // 'border' type set by normalizeOptimusNodeAttributes instead of being repainted to the
+    // glowing 'circle' type. Listen to the graph's own event instead.
+    // Debounced: an expand adds many nodes synchronously and repaint() is a full-graph pass.
+    let queued = false;
+    const scheduleRepaint = () => {
+      if (queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        repaint();
+      });
+    };
+    (graph as unknown as EventEmitter).on('nodeAdded', scheduleRepaint);
+    return () => {
+      (graph as unknown as EventEmitter).off('nodeAdded', scheduleRepaint);
+    };
   }, [graph, activePropertyNodeTypes]);
 
   // Node and edge reducers for positioning and highlighting
