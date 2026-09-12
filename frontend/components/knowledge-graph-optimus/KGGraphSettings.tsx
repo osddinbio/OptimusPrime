@@ -2,13 +2,15 @@
 
 import { useSetSettings, useSigma } from '@react-sigma/core';
 import type EventEmitter from 'events';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FADED_EDGE_COLOR, HIGHLIGHTED_EDGE_COLOR } from '@/lib/data';
 import { applySmartBorderTreatment, generateTypeColorMap, labelBudgetForNodeCount } from '@/lib/graph';
 import { useKGStore } from '@/lib/hooks';
 import type { EdgeAttributes, NodeAttributes } from '@/lib/interface';
 
 const MAX_LABEL_LENGTH = 25;
+// Fraction of nodes (by descending degree) whose labels stay visible without zooming in.
+const TOP_LABEL_FRACTION = 0.15;
 
 function truncateLabel(label: string | undefined) {
   if (!label) return label;
@@ -42,6 +44,25 @@ export function KGGraphSettings({
 
   const defaultLabelDensity = useKGStore(state => state.defaultLabelDensity);
   const defaultLabelThreshold = useKGStore(state => state.defaultLabelThreshold);
+
+  // Highest-degree nodes (hubs) whose labels should stay visible by default, before the user
+  // zooms in far enough to cross labelRenderedSizeThreshold.
+  const topDegreeNodesRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const computeTopDegreeNodes = () => {
+      const g = sigma.getGraph();
+      const nodeCount = Math.ceil(g.order * TOP_LABEL_FRACTION);
+      const topNodes = g.nodes().sort((a, b) => g.degree(b) - g.degree(a)).slice(0, nodeCount);
+      topDegreeNodesRef.current = new Set(topNodes);
+      sigma.refresh();
+    };
+
+    (sigma as EventEmitter).on('loaded', computeTopDegreeNodes);
+    return () => {
+      (sigma as EventEmitter).off('loaded', computeTopDegreeNodes);
+    };
+  }, [sigma]);
 
   // Seed the label budget from graph size whenever a graph finishes loading. Sigma ships
   // defaults tuned for small graphs; at 400+ nodes they render an unreadable pile of overlapping
@@ -147,6 +168,9 @@ export function KGGraphSettings({
         } else if (isSearched && activePropertyNodeTypes.length > 0) {
           // If node is searched but not currently hovered, restore its label (full label, no truncation)
           data.label = originalLabel;
+          data.forceLabel = true;
+        } else if (topDegreeNodesRef.current.has(node) && data.label) {
+          // Hub nodes: keep the label visible by default instead of requiring a zoom-in.
           data.forceLabel = true;
         }
 

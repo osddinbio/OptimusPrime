@@ -44,7 +44,12 @@ export function KGForceLayout() {
         });
 
         tickCountRef.current += 1;
-        sigma.refresh();
+        if (tickCountRef.current % TICKS_PER_REFRESH === 0) {
+          // Must be a full refresh: skipIndexation also skips the WebGL program indexation, and
+          // a layout tick is precisely the case where x/y changed. Halving the refresh rate
+          // (4 -> 8 ticks) is the saving available here.
+          sigma.refresh();
+        }
       }
 
       if (type === 'end') {
