@@ -4,6 +4,26 @@ import type { EdgeAttributes, NodeAttributes } from '@/lib/interface';
 import { drawRoundRect } from '../utils';
 
 const TEXT_COLOR = '#000000';
+const MAX_HOVER_TEXT_WIDTH = 360;
+
+function wrapText(context: CanvasRenderingContext2D, text: string, maxWidth: number) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let line = '';
+
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (line && context.measureText(candidate).width > maxWidth) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = candidate;
+    }
+  }
+
+  if (line) lines.push(line);
+  return lines.length > 0 ? lines : [''];
+}
 
 /**
  * Custom hover renderer
@@ -22,7 +42,8 @@ export function drawHover(
   const font = settings.labelFont;
   const weight = settings.labelWeight;
   const subLabelSize = size - 2;
-  const nodeName = `Name: ${data.label || ''}`;
+  const originalLabel = (data as typeof data & { originalLabel?: unknown }).originalLabel;
+  const nodeName = `Name: ${typeof originalLabel === 'string' ? originalLabel : data.label || ''}`;
   const nodeId = `ID: ${data.ID ?? ''}`;
   const description = data.description ? `Description: ${data.description}` : '';
 
@@ -35,20 +56,28 @@ export function drawHover(
   context.shadowColor = '#000';
 
   context.font = `${weight} ${size}px ${font}`;
-  const nodeNameWidth = context.measureText(nodeName).width;
+  const nodeNameLines = wrapText(context, nodeName, MAX_HOVER_TEXT_WIDTH);
+  const nodeNameWidth = Math.max(...nodeNameLines.map(line => context.measureText(line).width));
   context.font = `${weight} ${subLabelSize}px ${font}`;
-  const nodeIdWidth = nodeId ? context.measureText(nodeId).width : 0;
-  const descriptionWidth = description ? context.measureText(description).width : 0;
+  const nodeIdLines = wrapText(context, nodeId, MAX_HOVER_TEXT_WIDTH);
+  const descriptionLines = description ? wrapText(context, description, MAX_HOVER_TEXT_WIDTH) : [];
+  const nodeIdWidth = nodeId ? Math.max(...nodeIdLines.map(line => context.measureText(line).width)) : 0;
+  const descriptionWidth = descriptionLines.length > 0 ? Math.max(...descriptionLines.map(line => context.measureText(line).width)) : 0;
   const textWidth = Math.max(nodeNameWidth, nodeIdWidth, descriptionWidth);
 
   const x = Math.round(data.x);
   const y = Math.round(data.y);
   const w = Math.round(textWidth + size / 2 + data.size + 3);
-  const hNodename = Math.round(size / 2 + 4);
-  const hNodeId = nodeId ? Math.round(subLabelSize / 2 + 9) : 0;
-  const hDescription = description ? Math.round(subLabelSize / 2 + 9) : 0;
+  const lineHeight = size + 4;
+  const subLineHeight = subLabelSize + 4;
+  const hNodename = nodeNameLines.length * lineHeight;
+  const hNodeId = nodeId ? nodeIdLines.length * subLineHeight : 0;
+  const hDescription = descriptionLines.length * subLineHeight;
 
-  drawRoundRect(context, x, y - hNodeId - 12, w, hDescription + hNodename + hNodeId + 12, 5);
+  const contentHeight = hNodeId + hNodename + hDescription;
+  const contentTop = y - contentHeight / 2;
+  const padding = 8;
+  drawRoundRect(context, x, contentTop - padding, w, contentHeight + padding * 2, 5);
   context.closePath();
   context.fill();
 
@@ -59,13 +88,21 @@ export function drawHover(
   // And finally we draw the labels
   context.fillStyle = data.color;
   context.font = `${weight} ${size}px ${font}`;
-  context.fillText(nodeName, data.x + data.size + 3, data.y + size / 3);
+  const textX = data.x + data.size + 3;
+  const nodeNameTop = contentTop + hNodeId;
+  nodeNameLines.forEach((line, index) => {
+    context.fillText(line, textX, nodeNameTop + size + index * lineHeight);
+  });
 
   context.fillStyle = TEXT_COLOR;
   context.font = `${weight} ${subLabelSize}px ${font}`;
-  context.fillText(nodeId, data.x + data.size + 3, data.y - (2 * size) / 3 - 2);
+  const nodeIdTop = contentTop;
+  nodeIdLines.forEach((line, index) => {
+    context.fillText(line, textX, nodeIdTop + subLabelSize + index * subLineHeight);
+  });
 
-  if (description) {
-    context.fillText(description, data.x + data.size + 3, data.y + size / 3 + 3 + subLabelSize);
-  }
+  const descriptionTop = nodeNameTop + hNodename;
+  descriptionLines.forEach((line, index) => {
+    context.fillText(line, textX, descriptionTop + subLabelSize + index * subLineHeight);
+  });
 }

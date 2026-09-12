@@ -13,11 +13,12 @@ import type { Attributes } from 'graphology-types';
 import { MaximizeIcon, MinimizeIcon } from 'lucide-react';
 import React, { Suspense, useEffect } from 'react';
 import type Sigma from 'sigma';
-import { drawDiscNodeHover, EdgeArrowProgram, EdgeRectangleProgram } from 'sigma/rendering';
+import { EdgeArrowProgram, EdgeRectangleProgram } from 'sigma/rendering';
 import { DEFAULT_EDGE_COLOR } from '@/lib/data';
+import NodeGradientProgram from '@/lib/graph/NodeGradientProgram';
+import { drawHover } from '@/lib/graph/NodeGradientProgram/canvas-hover';
 import { normalizeGraphSelection } from '@/lib/graph/selection-context';
 import { useKGStore } from '@/lib/hooks';
-import NodeGradientProgram from '@/lib/graph/NodeGradientProgram';
 import type { EdgeAttributes, NodeAttributes } from '@/lib/interface';
 import { SelectionPlugin, type SelectionPluginHandle } from '@/lib/plugins/react-sigma-selection';
 import { ZoomControl } from '../graph';
@@ -113,7 +114,7 @@ export function KGGraphSigmaContainer(
             rectangle: EdgeRectangleProgram, // Undirected single edge
             curvedUndirected: EdgeCurvedProgram, // Undirected parallel edges
           },
-          defaultDrawNodeHover: drawDiscNodeHover,
+          defaultDrawNodeHover: drawHover,
         }}
       >
         <Suspense>

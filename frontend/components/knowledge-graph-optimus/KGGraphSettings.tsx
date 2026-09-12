@@ -195,8 +195,10 @@ export function KGGraphSettings({
           data.forceLabel = true;
         }
 
-        // Apply truncation to all visible labels (unless force label is set for hover/click/search)
-        if (data.label && !data.forceLabel && !isSearched) {
+        // Keep canvas labels compact in every state. `forceLabel` controls whether Sigma draws
+        // a label, not whether a long label may take over the graph. The full, untruncated
+        // label remains available in the node hover card.
+        if (data.label && node !== hoveredNode) {
           data.label = truncateLabel(data.label);
         }
 
