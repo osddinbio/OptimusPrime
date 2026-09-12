@@ -4,7 +4,9 @@ import type { EdgeAttributes, NodeAttributes } from '@/lib/interface';
 import { drawRoundRect } from '../utils';
 
 const TEXT_COLOR = '#000000';
-const MAX_HOVER_TEXT_WIDTH = 360;
+const MAX_HOVER_TEXT_WIDTH = 280;
+const MAX_DESCRIPTION_LENGTH = 140;
+const MAX_DESCRIPTION_LINES = 3;
 
 function wrapText(context: CanvasRenderingContext2D, text: string, maxWidth: number) {
   const words = text.split(/\s+/).filter(Boolean);
@@ -23,6 +25,16 @@ function wrapText(context: CanvasRenderingContext2D, text: string, maxWidth: num
 
   if (line) lines.push(line);
   return lines.length > 0 ? lines : [''];
+}
+
+function limitDescriptionLines(lines: string[]) {
+  if (lines.length <= MAX_DESCRIPTION_LINES) return lines;
+
+  return [...lines.slice(0, MAX_DESCRIPTION_LINES - 1), `${lines[MAX_DESCRIPTION_LINES - 1]}…`];
+}
+
+function truncateDescription(description: string) {
+  return description.length > MAX_DESCRIPTION_LENGTH ? `${description.slice(0, MAX_DESCRIPTION_LENGTH).trimEnd()}…` : description;
 }
 
 /**
@@ -45,7 +57,7 @@ export function drawHover(
   const originalLabel = (data as typeof data & { originalLabel?: unknown }).originalLabel;
   const nodeName = `Name: ${typeof originalLabel === 'string' ? originalLabel : data.label || ''}`;
   const nodeId = `ID: ${data.ID ?? ''}`;
-  const description = data.description ? `Description: ${data.description}` : '';
+  const description = data.description ? `Description: ${truncateDescription(data.description)}` : '';
 
   // Then we draw the label background
   context.beginPath();
@@ -60,7 +72,7 @@ export function drawHover(
   const nodeNameWidth = Math.max(...nodeNameLines.map(line => context.measureText(line).width));
   context.font = `${weight} ${subLabelSize}px ${font}`;
   const nodeIdLines = wrapText(context, nodeId, MAX_HOVER_TEXT_WIDTH);
-  const descriptionLines = description ? wrapText(context, description, MAX_HOVER_TEXT_WIDTH) : [];
+  const descriptionLines = description ? limitDescriptionLines(wrapText(context, description, MAX_HOVER_TEXT_WIDTH)) : [];
   const nodeIdWidth = nodeId ? Math.max(...nodeIdLines.map(line => context.measureText(line).width)) : 0;
   const descriptionWidth = descriptionLines.length > 0 ? Math.max(...descriptionLines.map(line => context.measureText(line).width)) : 0;
   const textWidth = Math.max(nodeNameWidth, nodeIdWidth, descriptionWidth);
