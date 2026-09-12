@@ -1066,12 +1066,16 @@ function buildGraphAgentContext(
 }
 
 const EXAMPLE_PROMPTS = [
-  "What is the role of BRCA1 in breast cancer?",
+  'What is the role of BRCA1 in breast cancer?',
   "Find proteins associated with Alzheimer's disease.",
-  "Which pathways involve TP53?",
-  "Show me the drug targets for diabetes.",
-  "What pathways connect these nodes?",
-  "Which diseases are linked to these entities?",
+  'Which pathways involve TP53?',
+  'Show me the drug targets for type 2 diabetes.',
+  'What genes and proteins are linked to Parkinson’s disease?',
+  'Which drugs target EGFR and what cancers are they used for?',
+  'Explore the relationship between APOE and Alzheimer’s disease.',
+  'What pathways connect inflammation to rheumatoid arthritis?',
+  'Find biomarkers associated with lung cancer.',
+  'Which genes are involved in the COVID-19 immune response?',
 ];
 
 export function KGChat({ onChatOpen, children }: KGChatProps) {
@@ -1418,7 +1422,15 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           const hasTextPart = message.parts.some((part) => part.type === 'text');
           const evidencePart = message.parts.find((part): part is GraphEvidencePart => isGraphEvidencePart(part)) ?? null;
           const actionsPart = message.parts.find((part): part is GraphActionsPart => isGraphActionsPart(part)) ?? null;
-          const debugSteps = message.parts.filter(isGraphDebugPart).flatMap((part) => part.data);
+          // Streaming updates may repeat a step in several data parts. The timeline
+          // should show each activity only once, using its latest payload.
+          const debugSteps = Array.from(
+            message.parts
+              .filter(isGraphDebugPart)
+              .flatMap((part) => part.data)
+              .reduce((stepsById, step) => stepsById.set(step.id, step), new Map<string, GraphDebugStep>())
+              .values(),
+          );
           const reasoningParts = message.parts
             .filter((part): part is Extract<GraphAgentPart, { type: 'reasoning' }> => part.type === 'reasoning')
             .map((part) => part.text);
@@ -1444,8 +1456,19 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
             !hasAttachments &&
             debugSteps.length === 0 &&
             !evidencePart;
+          const hasLaterAssistantText = messages.slice(messageIndex + 1).some(
+            (candidate) =>
+              candidate.role === 'assistant' && candidate.parts.some((part) => part.type === 'text' && part.text.trim()),
+          );
+          const isSupersededDebugMessage =
+            message.role === 'assistant' &&
+            !hasTextPart &&
+            !hasAttachments &&
+            debugSteps.length > 0 &&
+            !evidencePart &&
+            hasLaterAssistantText;
 
-          if (isAssistantDataOnlyMessage) {
+          if (isAssistantDataOnlyMessage || isSupersededDebugMessage) {
             return null;
           }
 
@@ -1478,7 +1501,12 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                       return (
                         <React.Fragment key={`${message.id}-${i}`}>
                           <Message from={message.role}>
-                            <MessageContent className='shadow-md'>
+                            <MessageContent
+                              className={cn(
+                                'border border-border/40 shadow-sm backdrop-blur-sm',
+                                message.role === 'user' ? '!bg-primary/10 !text-foreground' : '!bg-secondary/55',
+                              )}
+                            >
                               {message.role === 'assistant' ? (
                                 <GraphAwareText text={part.text} message={message} sigmaInstance={sigmaInstance} />
                               ) : (
@@ -1574,7 +1602,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
 
             return (
               <Message from='assistant'>
-                <MessageContent className='shadow-md'>
+                <MessageContent className='border border-border/40 !bg-secondary/55 shadow-sm backdrop-blur-sm'>
                   <div className='flex items-center gap-2 text-slate-600 text-sm'>
                     <Loader2Icon className='size-4 animate-spin' />
                     <span>Thinking over the graph context...</span>
@@ -1640,26 +1668,28 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                 Not sure where to start? Try one of these example prompts to explore the knowledge graph.
               </DialogDescription>
             </DialogHeader>
-            <div className='flex flex-col gap-2'>
-              {EXAMPLE_PROMPTS.map((prompt, idx) => (
-                <div key={idx} className='flex items-center justify-between rounded-md border p-3 hover:bg-slate-50'>
-                  <span className='text-sm text-slate-700'>{prompt}</span>
-                  <Button
-                    type='button'
-                    variant='ghost'
-                    size='sm'
-                    onClick={() => {
-                      setDraftText(prompt);
-                      setPromptsDialogOpen(false);
-                      textareaRef.current?.focus();
-                    }}
-                    title='Copy to input'
-                  >
-                    <CopyIcon className='size-4' />
-                    <span className='ml-1 hidden sm:inline'>Copy</span>
-                  </Button>
-                </div>
-              ))}
+            <div className='max-h-[60vh] overflow-y-auto pr-1'>
+              <div className='flex flex-col gap-2'>
+                {EXAMPLE_PROMPTS.map((prompt, idx) => (
+                  <div key={idx} className='flex items-center justify-between rounded-md border p-3 hover:bg-slate-50'>
+                    <span className='text-sm text-slate-700'>{prompt}</span>
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='sm'
+                      onClick={() => {
+                        setDraftText(prompt);
+                        setPromptsDialogOpen(false);
+                        textareaRef.current?.focus();
+                      }}
+                      title='Use this prompt'
+                    >
+                      <CopyIcon className='size-4' />
+                      <span className='ml-1 hidden sm:inline'>Use</span>
+                    </Button>
+                  </div>
+                ))}
+              </div>
             </div>
             <DialogFooter>
               <Button type='button' variant='outline' onClick={() => setPromptsDialogOpen(false)}>
@@ -1682,6 +1712,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
             <PromptInputTools>
               <PromptInputButton type='button' onClick={() => setPromptsDialogOpen(true)} title='Example Prompts'>
                 <LightbulbIcon className='size-4' />
+                <span>#Examples</span>
               </PromptInputButton>
               <PromptInputActionMenu>
                 <PromptInputActionMenuTrigger />
