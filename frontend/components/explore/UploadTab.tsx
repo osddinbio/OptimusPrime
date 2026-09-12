@@ -208,15 +208,15 @@ export function UploadTab() {
   };
 
   return (
-    <div className='w-full border border-slate-200 bg-white p-4 rounded-xl shadow-sm h-full flex flex-col'>
+    <div className='flex h-full min-h-0 w-full flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm'>
       <form
         onSubmit={e => {
           e.preventDefault();
           void handleUploadSubmit();
         }}
-        className='flex flex-col h-full'
+        className='flex h-full min-h-0 flex-col'
       >
-        <div className='overflow-y-auto min-h-0 shrink pr-2 flex flex-col gap-5 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]'>
+        <div className='flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pr-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'>
         <div className='flex items-start justify-between gap-4'>
           <div className='space-y-1'>
             <Label htmlFor={uploadFileId} className='font-bold text-lg text-slate-800 tracking-tight'>
