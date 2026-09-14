@@ -2,7 +2,18 @@
 
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
-import { BookmarkIcon, BugIcon, CheckIcon, ChevronDownIcon, CrownIcon, KeyRoundIcon, LightbulbIcon, Loader2Icon, RefreshCcwIcon, CopyIcon } from 'lucide-react';
+import {
+  BookmarkIcon,
+  BugIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CrownIcon,
+  KeyRoundIcon,
+  LightbulbIcon,
+  Loader2Icon,
+  RefreshCcwIcon,
+  CopyIcon,
+} from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import React from 'react';
 import { toast } from 'sonner';
@@ -83,14 +94,7 @@ import { Reasoning, ReasoningContent, ReasoningTrigger } from '../ai-elements/re
 import { ActivityTimeline, ExecutionPlan } from './ResearchAssistant';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
 import { Button } from '../ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '../ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Input } from '../ui/input';
 
 type CheckpointType = {
@@ -123,9 +127,7 @@ type GraphAgentDebugPayload = {
   createdAt: string;
 };
 
-const GRAPH_AGENT_DEBUG_ENABLED = /^(1|true|yes|on)$/i.test(
-  process.env.NEXT_PUBLIC_GRAPH_AGENT_DEBUG ?? '',
-);
+const GRAPH_AGENT_DEBUG_ENABLED = /^(1|true|yes|on)$/i.test(process.env.NEXT_PUBLIC_GRAPH_AGENT_DEBUG ?? '');
 
 function formatGraphAgentErrorMessage(error: Error) {
   const message = error.message?.trim();
@@ -141,11 +143,11 @@ function formatGraphAgentErrorMessage(error: Error) {
 }
 
 function sanitizeMessageParts(parts: GraphAgentPart[]): GraphAgentPart[] {
-  return parts.filter((part) => part.type === 'text' || part.type === 'file');
+  return parts.filter(part => part.type === 'text' || part.type === 'file');
 }
 
 function buildMinimalGraphAgentMessages(messages: GraphAgentUIMessage[]): GraphAgentUIMessage[] {
-  const latestUserMessage = [...messages].reverse().find((message) => message.role === 'user');
+  const latestUserMessage = [...messages].reverse().find(message => message.role === 'user');
 
   if (!latestUserMessage) {
     return [];
@@ -230,20 +232,19 @@ function GraphEvidencePanel({ bundle }: { bundle: GraphEvidenceBundle }) {
       </div>
 
       <div className='mt-2 text-slate-700'>
-        <span className='font-medium'>Confidence:</span>{' '}
-        {confidenceLabel} ({Math.round(confidence * 100)}%)
+        <span className='font-medium'>Confidence:</span> {confidenceLabel} ({Math.round(confidence * 100)}%)
       </div>
 
       {bundle.resolvedEntities.length > 0 && (
         <div className='mt-2 text-slate-700'>
           <span className='font-medium'>Resolved:</span>{' '}
-          {bundle.resolvedEntities.map((entity) => `${entity.displayName} (${entity.typeName})`).join(', ')}
+          {bundle.resolvedEntities.map(entity => `${entity.displayName} (${entity.typeName})`).join(', ')}
         </div>
       )}
 
       {bundle.items.length > 0 && (
         <div className='mt-3 space-y-2'>
-          {bundle.items.slice(0, 6).map((item) => (
+          {bundle.items.slice(0, 6).map(item => (
             <div key={item.id} className='rounded-md border border-slate-200 bg-white p-2'>
               <div className='font-medium text-slate-900'>{item.title}</div>
               <div className='whitespace-pre-wrap text-slate-600'>{item.summary}</div>
@@ -253,14 +254,10 @@ function GraphEvidencePanel({ bundle }: { bundle: GraphEvidenceBundle }) {
       )}
 
       {bundle.warnings.length > 0 && (
-        <div className='mt-3 rounded-md bg-amber-50 p-2 text-amber-900 text-xs'>
-          {bundle.warnings.join(' ')}
-        </div>
+        <div className='mt-3 rounded-md bg-amber-50 p-2 text-amber-900 text-xs'>{bundle.warnings.join(' ')}</div>
       )}
 
-      <div className='mt-3 rounded-md bg-slate-100 p-2 text-slate-700 text-xs'>
-        {assessmentRationale}
-      </div>
+      <div className='mt-3 rounded-md bg-slate-100 p-2 text-slate-700 text-xs'>{assessmentRationale}</div>
     </div>
   );
 }
@@ -274,7 +271,7 @@ function GraphActionsPanel({ actions }: { actions: GraphAction[] }) {
     <div className='mt-2 ml-10 rounded-lg border border-slate-200 bg-white p-3 text-slate-700 text-sm shadow-sm'>
       <div className='font-semibold text-slate-900'>Graph Actions</div>
       <div className='mt-2 flex flex-wrap gap-2'>
-        {actions.map((action) => (
+        {actions.map(action => (
           <span key={action.id} className='rounded-full bg-sky-100 px-2 py-0.5 text-sky-800 text-xs'>
             {action.type}
           </span>
@@ -290,11 +287,7 @@ type GraphEntityCandidate = {
   nodeType?: string;
 };
 
-function PromptInputValueSync({
-  value,
-}: {
-  value: string;
-}) {
+function PromptInputValueSync({ value }: { value: string }) {
   const controller = usePromptInputController();
 
   React.useEffect(() => {
@@ -364,7 +357,7 @@ function collectGraphCandidates(
   }
 
   return [...candidates.values()]
-    .filter((candidate) => candidate.label.trim().length >= 3)
+    .filter(candidate => candidate.label.trim().length >= 3)
     .sort((a, b) => b.label.length - a.label.length || a.label.localeCompare(b.label))
     .slice(0, 600);
 }
@@ -457,7 +450,7 @@ function walkAndHighlight(node: HastNode, candidates: GraphEntityCandidate[]): v
     return;
   }
 
-  node.children = node.children.flatMap((child) => {
+  node.children = node.children.flatMap(child => {
     if (child.type === 'text') {
       return splitHastTextNode(child, candidates);
     }
@@ -486,9 +479,7 @@ function GraphAwareText({
   const components = React.useMemo(
     () => ({
       mark: (props: React.PropsWithChildren<{ node?: HastNode } & Record<string, unknown>>) => {
-        const entityId = (props.node?.properties?.['data-entity-id'] ?? props['data-entity-id']) as
-          | string
-          | undefined;
+        const entityId = (props.node?.properties?.['data-entity-id'] ?? props['data-entity-id']) as string | undefined;
 
         return (
           <button
@@ -556,10 +547,10 @@ function buildFollowUpSuggestions(params: {
     return bundle.followUpSuggestions ?? [];
   }
   const contextLabels = [
-    ...params.liveContext.selectedNodeContext.map((node) => node.label),
-    ...(params.liveContext.networkContext?.visibleNodeContext ?? []).slice(0, 12).map((node) => node.label),
-    ...bundle.resolvedEntities.map((entity) => entity.displayName),
-  ].filter((label, index, all) => label.trim().length > 0 && all.findIndex((candidate) => candidate === label) === index);
+    ...params.liveContext.selectedNodeContext.map(node => node.label),
+    ...(params.liveContext.networkContext?.visibleNodeContext ?? []).slice(0, 12).map(node => node.label),
+    ...bundle.resolvedEntities.map(entity => entity.displayName),
+  ].filter((label, index, all) => label.trim().length > 0 && all.findIndex(candidate => candidate === label) === index);
   const primaryLabels = contextLabels.slice(0, 3);
   const joinedPrimaryLabels = primaryLabels.join(', ');
   const primaryEntityType =
@@ -567,8 +558,8 @@ function buildFollowUpSuggestions(params: {
     params.liveContext.selectedNodeContext[0]?.nodeType ??
     params.liveContext.networkContext?.topNodeTypes?.[0]?.type ??
     'entity';
-  const resolvedTypes = new Set(bundle.resolvedEntities.map((entity) => entity.typeName.toLowerCase()));
-  const planOps = new Set(bundle.plan.map((step) => step.operation));
+  const resolvedTypes = new Set(bundle.resolvedEntities.map(entity => entity.typeName.toLowerCase()));
+  const planOps = new Set(bundle.plan.map(step => step.operation));
   const suggestions: string[] = [];
 
   if (primaryLabels.length > 0) {
@@ -579,11 +570,9 @@ function buildFollowUpSuggestions(params: {
     );
   }
   if (params.liveContext.selectedNodeContext.length > 1) {
-    suggestions.push(
-      `What pathways connect ${joinedPrimaryLabels || 'these selected nodes'}?`,
-    );
+    suggestions.push(`What pathways connect ${joinedPrimaryLabels || 'these selected nodes'}?`);
   }
-  if ([...resolvedTypes].some((type) => /gene|protein/.test(type)) || /gene|protein/i.test(primaryEntityType)) {
+  if ([...resolvedTypes].some(type => /gene|protein/.test(type)) || /gene|protein/i.test(primaryEntityType)) {
     suggestions.push(
       primaryLabels.length > 0
         ? `Which diseases are linked to ${joinedPrimaryLabels}?`
@@ -595,7 +584,10 @@ function buildFollowUpSuggestions(params: {
         : 'Which approved drugs target these proteins?',
     );
   }
-  if ([...resolvedTypes].some((type) => /disease|phenotype|syndrome|disorder/.test(type)) || /disease|phenotype|syndrome|disorder/i.test(primaryEntityType)) {
+  if (
+    [...resolvedTypes].some(type => /disease|phenotype|syndrome|disorder/.test(type)) ||
+    /disease|phenotype|syndrome|disorder/i.test(primaryEntityType)
+  ) {
     suggestions.push(
       primaryLabels.length > 0
         ? `Which genes are most central around ${joinedPrimaryLabels}?`
@@ -622,7 +614,11 @@ function buildFollowUpSuggestions(params: {
         : 'Which diseases share these biomarkers?',
     );
   }
-  if (planOps.has('build-gene-network') || planOps.has('build-multi-entity-network') || planOps.has('expand-subgraph')) {
+  if (
+    planOps.has('build-gene-network') ||
+    planOps.has('build-multi-entity-network') ||
+    planOps.has('expand-subgraph')
+  ) {
     suggestions.push(
       primaryLabels.length > 0
         ? `Which nearby pathways, drugs, or phenotypes should I add next around ${joinedPrimaryLabels}?`
@@ -633,14 +629,16 @@ function buildFollowUpSuggestions(params: {
     suggestions.push(`What is the strongest biological interpretation of the network built for "${bundle.query}"?`);
   }
 
-  return suggestions.filter((suggestion, index, all) => {
-    const normalized = suggestion.trim().toLowerCase();
-    return (
-      normalized.length > 0 &&
-      all.findIndex((candidate) => candidate.trim().toLowerCase() === normalized) === index &&
-      !params.previousQueries.some((query) => query.trim().toLowerCase() === normalized)
-    );
-  }).slice(0, 3);
+  return suggestions
+    .filter((suggestion, index, all) => {
+      const normalized = suggestion.trim().toLowerCase();
+      return (
+        normalized.length > 0 &&
+        all.findIndex(candidate => candidate.trim().toLowerCase() === normalized) === index &&
+        !params.previousQueries.some(query => query.trim().toLowerCase() === normalized)
+      );
+    })
+    .slice(0, 3);
 }
 
 function ReasoningEvidenceDisclosure(props: {
@@ -684,10 +682,7 @@ function ReasoningEvidenceDisclosure(props: {
   );
 }
 
-function FollowUpSuggestions(props: {
-  suggestions: string[];
-  onPick: (suggestion: string) => void;
-}) {
+function FollowUpSuggestions(props: { suggestions: string[]; onPick: (suggestion: string) => void }) {
   if (props.suggestions.length === 0) {
     return null;
   }
@@ -699,7 +694,7 @@ function FollowUpSuggestions(props: {
         Suggested Follow-Up Questions
       </div>
       <div className='flex flex-wrap gap-2'>
-        {props.suggestions.map((suggestion) => (
+        {props.suggestions.map(suggestion => (
           <button
             key={suggestion}
             type='button'
@@ -813,9 +808,9 @@ function GraphAgentDebugPanel(props: {
   };
   const latestWarnings = latestEvidence?.warnings ?? [];
   const backendState = latestGraphState?.state;
-  const llmDeductions = latestDebugSteps.flatMap((step) =>
+  const llmDeductions = latestDebugSteps.flatMap(step =>
     step.llm?.used
-      ? step.llm.deductions.map((deduction) => ({
+      ? step.llm.deductions.map(deduction => ({
           id: `${step.id}-${deduction}`,
           stage: step.title,
           deduction,
@@ -840,7 +835,9 @@ function GraphAgentDebugPanel(props: {
             <div className='space-y-1'>
               <div>Selected nodes: {liveSummary.selectedNodes}</div>
               <div>Selected edges: {liveSummary.selectedEdges}</div>
-              <div>Visible network: {liveSummary.totalNodes} nodes / {liveSummary.totalEdges} edges</div>
+              <div>
+                Visible network: {liveSummary.totalNodes} nodes / {liveSummary.totalEdges} edges
+              </div>
             </div>
           }
         />
@@ -887,11 +884,17 @@ function GraphAgentDebugPanel(props: {
         />
         <DebugSection
           title='Processing Steps'
-          tone={latestDebugSteps.some((step) => step.status === 'warning') ? 'amber' : latestDebugSteps.length > 0 ? 'emerald' : 'slate'}
+          tone={
+            latestDebugSteps.some(step => step.status === 'warning')
+              ? 'amber'
+              : latestDebugSteps.length > 0
+                ? 'emerald'
+                : 'slate'
+          }
           value={
             latestDebugSteps.length > 0 ? (
               <div className='space-y-2'>
-                {latestDebugSteps.map((step) => (
+                {latestDebugSteps.map(step => (
                   <GraphDebugStepCard key={step.id} step={step} />
                 ))}
               </div>
@@ -906,7 +909,7 @@ function GraphAgentDebugPanel(props: {
           value={
             llmDeductions.length > 0 ? (
               <div className='space-y-2'>
-                {llmDeductions.map((item) => (
+                {llmDeductions.map(item => (
                   <div key={item.id} className='rounded-md border border-sky-200 bg-sky-50 p-2'>
                     <div className='font-medium text-sky-900 text-xs uppercase tracking-wide'>{item.stage}</div>
                     <div className='mt-1 text-sky-950 text-sm'>{item.deduction}</div>
@@ -926,7 +929,8 @@ function GraphAgentDebugPanel(props: {
               <div className='space-y-2'>
                 <div>Status: {latestEvidence.insufficientEvidence ? 'Partial / insufficient' : 'Grounded'}</div>
                 <div>
-                  Confidence: {latestEvidence.confidenceLabel ?? 'low'} ({Math.round((latestEvidence.confidence ?? 0) * 100)}%)
+                  Confidence: {latestEvidence.confidenceLabel ?? 'low'} (
+                  {Math.round((latestEvidence.confidence ?? 0) * 100)}%)
                 </div>
                 <div>Resolved entities: {latestEvidence.resolvedEntities.length}</div>
                 <div>Evidence items: {latestEvidence.items.length}</div>
@@ -974,10 +978,10 @@ function buildGraphAgentContext(
   sigmaInstance: ReturnType<typeof useKGStore.getState>['sigmaInstance'],
 ) {
   const graph = sigmaInstance?.getGraph();
-  const visibleNodeIds = graph ? graph.filterNodes((nodeId) => graph.getNodeAttribute(nodeId, 'hidden') !== true) : [];
+  const visibleNodeIds = graph ? graph.filterNodes(nodeId => graph.getNodeAttribute(nodeId, 'hidden') !== true) : [];
   const visibleNodeIdSet = new Set(visibleNodeIds);
   const visibleEdgeIds = graph
-    ? graph.filterEdges((edgeId) => {
+    ? graph.filterEdges(edgeId => {
         if (graph.getEdgeAttribute(edgeId, 'hidden') === true) {
           return false;
         }
@@ -987,9 +991,9 @@ function buildGraphAgentContext(
         return visibleNodeIdSet.has(source) && visibleNodeIdSet.has(target);
       })
     : [];
-  const validSelectedEdgeIds = (graph ? selectedEdges : []).filter((edgeId) => graph?.hasEdge(edgeId));
-  const selectedNodeIdSet = new Set((graph ? selectedNodes.filter((nodeId) => graph.hasNode(nodeId)) : []) as string[]);
-  validSelectedEdgeIds.forEach((edgeId) => {
+  const validSelectedEdgeIds = (graph ? selectedEdges : []).filter(edgeId => graph?.hasEdge(edgeId));
+  const selectedNodeIdSet = new Set((graph ? selectedNodes.filter(nodeId => graph.hasNode(nodeId)) : []) as string[]);
+  validSelectedEdgeIds.forEach(edgeId => {
     const source = graph?.source(edgeId);
     const target = graph?.target(edgeId);
     if (source && graph?.hasNode(source)) {
@@ -1001,30 +1005,27 @@ function buildGraphAgentContext(
   });
   const validSelectedNodeIds = [...selectedNodeIdSet];
 
-  const selectedNodeContext: GraphSelectionNodeContext[] = validSelectedNodeIds.map((nodeId) => {
+  const selectedNodeContext: GraphSelectionNodeContext[] = validSelectedNodeIds.map(nodeId => {
     const label = graph?.hasNode(nodeId) ? String(graph.getNodeAttribute(nodeId, 'label') ?? nodeId) : nodeId;
     const nodeType =
       String(
         graph?.hasNode(nodeId)
-          ? graph.getNodeAttribute(nodeId, 'nodeType') ?? graph.getNodeAttribute(nodeId, 'typeCode') ?? ''
+          ? (graph.getNodeAttribute(nodeId, 'nodeType') ?? graph.getNodeAttribute(nodeId, 'typeCode') ?? '')
           : '',
-      ) ||
-      undefined;
+      ) || undefined;
     return { id: nodeId, label, nodeType };
   });
-  const selectedEdgeContext: GraphSelectionEdgeContext[] = validSelectedEdgeIds
-    .slice(0, 128)
-    .map((edgeId) => ({
-      id: edgeId,
-      source: graph!.source(edgeId),
-      target: graph!.target(edgeId),
-      relation:
-        typeof graph!.getEdgeAttribute(edgeId, 'relation') === 'string'
-          ? graph!.getEdgeAttribute(edgeId, 'relation')
-          : typeof graph!.getEdgeAttribute(edgeId, 'label') === 'string'
-            ? graph!.getEdgeAttribute(edgeId, 'label')
-            : undefined,
-    }));
+  const selectedEdgeContext: GraphSelectionEdgeContext[] = validSelectedEdgeIds.slice(0, 128).map(edgeId => ({
+    id: edgeId,
+    source: graph!.source(edgeId),
+    target: graph!.target(edgeId),
+    relation:
+      typeof graph!.getEdgeAttribute(edgeId, 'relation') === 'string'
+        ? graph!.getEdgeAttribute(edgeId, 'relation')
+        : typeof graph!.getEdgeAttribute(edgeId, 'label') === 'string'
+          ? graph!.getEdgeAttribute(edgeId, 'label')
+          : undefined,
+  }));
 
   const networkContext: GraphNetworkContext | undefined = graph
     ? {
@@ -1034,16 +1035,16 @@ function buildGraphAgentContext(
         selectedEdgeIds: validSelectedEdgeIds,
         visibleNodeIds,
         visibleEdgeIds,
-        visibleNodeContext: visibleNodeIds.map((nodeId) => ({
-            id: nodeId,
-            label: String(graph.getNodeAttribute(nodeId, 'label') ?? nodeId),
-            nodeType:
-              String(graph.getNodeAttribute(nodeId, 'nodeType') ?? graph.getNodeAttribute(nodeId, 'typeCode') ?? '') ||
-              undefined,
-          })),
+        visibleNodeContext: visibleNodeIds.map(nodeId => ({
+          id: nodeId,
+          label: String(graph.getNodeAttribute(nodeId, 'label') ?? nodeId),
+          nodeType:
+            String(graph.getNodeAttribute(nodeId, 'nodeType') ?? graph.getNodeAttribute(nodeId, 'typeCode') ?? '') ||
+            undefined,
+        })),
         topNodeTypes: (() => {
           const counts = new Map<string, number>();
-          visibleNodeIds.forEach((nodeId) => {
+          visibleNodeIds.forEach(nodeId => {
             const nodeType = String(
               graph.getNodeAttribute(nodeId, 'nodeType') ?? graph.getNodeAttribute(nodeId, 'typeCode') ?? 'Entity',
             );
@@ -1091,12 +1092,12 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   const handoffTriggered = React.useRef(false);
   const restoredHandoffSnapshot = React.useRef(false);
   const pendingHandoffSnapshot = React.useRef<GraphAgentHandoffSnapshot | null>(null);
-  const sigmaInstance = useKGStore((state) => state.sigmaInstance);
-  const setGraphSelection = useKGStore((state) => state.setGraphSelection);
-  const selectedNodes = useKGStore((state) => state.selectedNodes);
-  const selectedEdges = useKGStore((state) => state.selectedEdges);
-  const totalNodes = useKGStore((state) => state.networkStatistics.totalNodes);
-  const totalEdges = useKGStore((state) => state.networkStatistics.totalEdges);
+  const sigmaInstance = useKGStore(state => state.sigmaInstance);
+  const setGraphSelection = useKGStore(state => state.setGraphSelection);
+  const selectedNodes = useKGStore(state => state.selectedNodes);
+  const selectedEdges = useKGStore(state => state.selectedEdges);
+  const totalNodes = useKGStore(state => state.networkStatistics.totalNodes);
+  const totalEdges = useKGStore(state => state.networkStatistics.totalEdges);
   const [lastDebugPayload, setLastDebugPayload] = React.useState<GraphAgentDebugPayload | null>(null);
   const {
     apiDialogOpen,
@@ -1115,7 +1116,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     setApiKeyInput,
     setModel,
     setModelSelectorOpen,
-  } = useLlmModelSelector();
+  } = useLlmModelSelector('openai:gpt-4.1-mini');
 
   const [sessionId, setSessionId] = React.useState(() => generateSessionId());
   const liveContext = React.useMemo(
@@ -1157,7 +1158,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     pendingHandoffSnapshot.current = snapshot;
     processedActionIds.current.clear();
     setSessionId(snapshot.sessionId);
-    if (availableModels.some((candidate) => candidate.id === snapshot.model)) {
+    if (availableModels.some(candidate => candidate.id === snapshot.model)) {
       setModel(snapshot.model);
     }
     setMessages(snapshot.messages);
@@ -1196,13 +1197,13 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   const latestDebugSteps = React.useMemo(() => {
     const latestAssistantMessage = [...messages]
       .reverse()
-      .find((message) => message.role === 'assistant' && message.parts.some((part) => isGraphDebugPart(part)));
+      .find(message => message.role === 'assistant' && message.parts.some(part => isGraphDebugPart(part)));
 
     if (!latestAssistantMessage) {
       return [];
     }
 
-    return latestAssistantMessage.parts.flatMap((part) => (isGraphDebugPart(part) ? part.data : []));
+    return latestAssistantMessage.parts.flatMap(part => (isGraphDebugPart(part) ? part.data : []));
   }, [messages]);
   const latestGraphState = React.useMemo(() => {
     for (const message of [...messages].reverse()) {
@@ -1215,14 +1216,17 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     return null;
   }, [messages]);
 
-  const handleSuggestionPick = React.useCallback((suggestion: string) => {
-    setDraftText(suggestion);
-    onChatOpen?.(true);
-    window.setTimeout(() => {
-      textareaRef.current?.focus();
-      textareaRef.current?.setSelectionRange(suggestion.length, suggestion.length);
-    }, 0);
-  }, [onChatOpen]);
+  const handleSuggestionPick = React.useCallback(
+    (suggestion: string) => {
+      setDraftText(suggestion);
+      onChatOpen?.(true);
+      window.setTimeout(() => {
+        textareaRef.current?.focus();
+        textareaRef.current?.setSelectionRange(suggestion.length, suggestion.length);
+      }, 0);
+    },
+    [onChatOpen],
+  );
 
   React.useEffect(() => {
     if (!sigmaInstance) {
@@ -1291,7 +1295,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
       return;
     }
 
-    const latestAssistant = [...messages].reverse().find((message) => message.role === 'assistant');
+    const latestAssistant = [...messages].reverse().find(message => message.role === 'assistant');
     if (!latestAssistant) {
       return;
     }
@@ -1303,9 +1307,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     }
 
     const generatedGraphAction = actionsPart.data.find(
-      (action) =>
-        action.type === 'load-subgraph' &&
-        (action.graph.nodes.length > 1 || action.graph.edges.length > 0),
+      action => action.type === 'load-subgraph' && (action.graph.nodes.length > 1 || action.graph.edges.length > 0),
     );
     if (!generatedGraphAction) {
       return;
@@ -1338,13 +1340,13 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
       timestamp: new Date(),
       messageCount: messageIndex + 1,
     };
-    setCheckpoints((prev) => [...prev, checkpoint]);
+    setCheckpoints(prev => [...prev, checkpoint]);
   }, []);
 
   const restoreToCheckpoint = React.useCallback(
     (messageIndex: number) => {
       setMessages(messages.slice(0, messageIndex + 1));
-      setCheckpoints((prev) => prev.filter((cp) => cp.messageIndex <= messageIndex));
+      setCheckpoints(prev => prev.filter(cp => cp.messageIndex <= messageIndex));
       toast.success('Checkpoint restored', {
         description: `Conversation restored to ${messageIndex + 1} messages`,
       });
@@ -1417,30 +1419,31 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     <Conversation className='h-full'>
       <ConversationContent>
         {messages.map((message, messageIndex) => {
-          const checkpoint = checkpoints.find((cp) => cp.messageIndex === messageIndex);
-          const hasAttachments = message.parts.some((part) => part.type === 'file');
-          const hasTextPart = message.parts.some((part) => part.type === 'text');
-          const evidencePart = message.parts.find((part): part is GraphEvidencePart => isGraphEvidencePart(part)) ?? null;
+          const checkpoint = checkpoints.find(cp => cp.messageIndex === messageIndex);
+          const hasAttachments = message.parts.some(part => part.type === 'file');
+          const hasTextPart = message.parts.some(part => part.type === 'text');
+          const evidencePart =
+            message.parts.find((part): part is GraphEvidencePart => isGraphEvidencePart(part)) ?? null;
           const actionsPart = message.parts.find((part): part is GraphActionsPart => isGraphActionsPart(part)) ?? null;
           // Streaming updates may repeat a step in several data parts. The timeline
           // should show each activity only once, using its latest payload.
           const debugSteps = Array.from(
             message.parts
               .filter(isGraphDebugPart)
-              .flatMap((part) => part.data)
+              .flatMap(part => part.data)
               .reduce((stepsById, step) => stepsById.set(step.id, step), new Map<string, GraphDebugStep>())
               .values(),
           );
           const reasoningParts = message.parts
             .filter((part): part is Extract<GraphAgentPart, { type: 'reasoning' }> => part.type === 'reasoning')
-            .map((part) => part.text);
+            .map(part => part.text);
           const previousQueries = messages
             .slice(0, messageIndex)
-            .filter((candidate) => candidate.role === 'user')
-            .flatMap((candidate) =>
+            .filter(candidate => candidate.role === 'user')
+            .flatMap(candidate =>
               candidate.parts
                 .filter((part): part is Extract<GraphAgentPart, { type: 'text' }> => part.type === 'text')
-                .map((part) => part.text),
+                .map(part => part.text),
             );
           const suggestions =
             message.role === 'assistant'
@@ -1451,15 +1454,14 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                 })
               : [];
           const isAssistantDataOnlyMessage =
-            message.role === 'assistant' &&
-            !hasTextPart &&
-            !hasAttachments &&
-            debugSteps.length === 0 &&
-            !evidencePart;
-          const hasLaterAssistantText = messages.slice(messageIndex + 1).some(
-            (candidate) =>
-              candidate.role === 'assistant' && candidate.parts.some((part) => part.type === 'text' && part.text.trim()),
-          );
+            message.role === 'assistant' && !hasTextPart && !hasAttachments && debugSteps.length === 0 && !evidencePart;
+          const hasLaterAssistantText = messages
+            .slice(messageIndex + 1)
+            .some(
+              candidate =>
+                candidate.role === 'assistant' &&
+                candidate.parts.some(part => part.type === 'text' && part.text.trim()),
+            );
           const isSupersededDebugMessage =
             message.role === 'assistant' &&
             !hasTextPart &&
@@ -1488,7 +1490,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                 {hasAttachments && (
                   <MessageAttachments className='mb-2'>
                     {message.parts
-                      .filter((part) => part.type === 'file')
+                      .filter(part => part.type === 'file')
                       .map((part, i) => (
                         <MessageAttachment key={`${message.id}-attachment-${i}`} data={part} />
                       ))}
@@ -1556,7 +1558,8 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                       }
                       return (
                         <div key={`${message.id}-${i}`} className='mt-2 ml-10 text-slate-500 text-xs'>
-                          Session: {part.data.sessionId} • Updated {new Date(part.data.state.updatedAt).toLocaleTimeString()}
+                          Session: {part.data.sessionId} • Updated{' '}
+                          {new Date(part.data.state.updatedAt).toLocaleTimeString()}
                         </div>
                       );
                     default:
@@ -1594,7 +1597,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
           (() => {
             const lastMessage = messages.at(-1);
             const lastAssistantHasText =
-              lastMessage?.role === 'assistant' && lastMessage.parts.some((part) => part.type === 'text');
+              lastMessage?.role === 'assistant' && lastMessage.parts.some(part => part.type === 'text');
 
             if (lastAssistantHasText) {
               return null;
@@ -1619,8 +1622,8 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
   );
 
   const renderPromptInput = () => {
-    const modelGroups = ['NVIDIA', 'OpenAI', ...new Set(availableModels.map((entry) => entry.chef))].filter(
-      (chef, index, all) => all.indexOf(chef) === index && availableModels.some((entry) => entry.chef === chef),
+    const modelGroups = ['NVIDIA', 'OpenAI', ...new Set(availableModels.map(entry => entry.chef))].filter(
+      (chef, index, all) => all.indexOf(chef) === index && availableModels.some(entry => entry.chef === chef),
     );
 
     return (
@@ -1639,8 +1642,8 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
               type='password'
               placeholder='Enter API key'
               value={apiKeyInput}
-              onChange={(event) => setApiKeyInput(event.target.value)}
-              onKeyDown={(event) => {
+              onChange={event => setApiKeyInput(event.target.value)}
+              onKeyDown={event => {
                 if (event.key === 'Enter') {
                   handleSaveApiKey();
                 }
@@ -1700,12 +1703,12 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
         </Dialog>
         <PromptInputValueSync value={draftText} />
         <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
-          <PromptInputAttachments>{(attachment) => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
+          <PromptInputAttachments>{attachment => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
           <PromptInputBody>
             <PromptInputTextarea
               ref={textareaRef}
               disabled={status === 'error'}
-              onChange={(event) => setDraftText(event.target.value)}
+              onChange={event => setDraftText(event.target.value)}
             />
           </PromptInputBody>
           <PromptInputFooter>
@@ -1728,7 +1731,9 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                     {selectedModelData && (
                       <ModelSelectorName className='flex items-center gap-1.5'>
                         <span>{selectedModelData.name}</span>
-                        {selectedModelData.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+                        {selectedModelData.isPremium && (
+                          <CrownIcon className='size-3 text-green-600 dark:text-green-400' />
+                        )}
                         {selectedModelData.requiresApiKey && !apiKeys[selectedModelData.chefSlug] && (
                           <KeyRoundIcon className='size-3 text-amber-500' />
                         )}
@@ -1740,46 +1745,48 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
                   <ModelSelectorInput placeholder='Search models...' />
                   <ModelSelectorList>
                     <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
-                    {modelGroups.map((chef) => (
+                    {modelGroups.map(chef => (
                       <ModelSelectorGroup heading={chef} key={chef}>
-                        {availableModels.filter((entry) => entry.chef === chef).map((entry) => (
-                          <ModelSelectorItem
-                            key={entry.id}
-                            onSelect={() => selectModel(entry.id)}
-                            value={entry.id}
-                          >
-                            <ModelSelectorLogo provider={entry.chefSlug} />
-                            <ModelSelectorName>
-                              <div className='flex items-center gap-1.5'>
-                                <span>{entry.name}</span>
-                                {entry.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
-                              </div>
-                            </ModelSelectorName>
-                            <ModelSelectorLogoGroup>
-                              {entry.providers.map((provider) => (
-                                <ModelSelectorLogo key={provider} provider={provider} />
-                              ))}
-                            </ModelSelectorLogoGroup>
-                            {entry.requiresApiKey && (
-                              <button
-                                type='button'
-                                className='ml-auto rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground'
-                                title={apiKeys[entry.chefSlug] ? 'Update API key' : 'API key required'}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  openApiKeyDialog(entry.id);
-                                }}
-                              >
-                                <KeyRoundIcon className={cn('size-3.5', !apiKeys[entry.chefSlug] && 'text-amber-500')} />
-                              </button>
-                            )}
-                            {model === entry.id ? (
-                              <CheckIcon className={cn(entry.requiresApiKey ? 'ml-1' : 'ml-auto', 'size-4')} />
-                            ) : (
-                              <div className={cn(entry.requiresApiKey ? 'ml-1' : 'ml-auto', 'size-4')} />
-                            )}
-                          </ModelSelectorItem>
-                        ))}
+                        {availableModels
+                          .filter(entry => entry.chef === chef)
+                          .map(entry => (
+                            <ModelSelectorItem key={entry.id} onSelect={() => selectModel(entry.id)} value={entry.id}>
+                              <ModelSelectorLogo provider={entry.chefSlug} />
+                              <ModelSelectorName>
+                                <div className='flex items-center gap-1.5'>
+                                  <span>{entry.name}</span>
+                                  {entry.isPremium && (
+                                    <CrownIcon className='size-3 text-green-600 dark:text-green-400' />
+                                  )}
+                                </div>
+                              </ModelSelectorName>
+                              <ModelSelectorLogoGroup>
+                                {entry.providers.map(provider => (
+                                  <ModelSelectorLogo key={provider} provider={provider} />
+                                ))}
+                              </ModelSelectorLogoGroup>
+                              {entry.requiresApiKey && (
+                                <button
+                                  type='button'
+                                  className='ml-auto rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground'
+                                  title={apiKeys[entry.chefSlug] ? 'Update API key' : 'API key required'}
+                                  onClick={event => {
+                                    event.stopPropagation();
+                                    openApiKeyDialog(entry.id);
+                                  }}
+                                >
+                                  <KeyRoundIcon
+                                    className={cn('size-3.5', !apiKeys[entry.chefSlug] && 'text-amber-500')}
+                                  />
+                                </button>
+                              )}
+                              {model === entry.id ? (
+                                <CheckIcon className={cn(entry.requiresApiKey ? 'ml-1' : 'ml-auto', 'size-4')} />
+                              ) : (
+                                <div className={cn(entry.requiresApiKey ? 'ml-1' : 'ml-auto', 'size-4')} />
+                              )}
+                            </ModelSelectorItem>
+                          ))}
                       </ModelSelectorGroup>
                     ))}
                   </ModelSelectorList>

@@ -17,7 +17,7 @@ function ExploreContent() {
           </p>
 
           <div className='mx-auto mt-10 grid max-w-5xl grid-cols-1 gap-4 lg:grid-cols-6'>
-            {databaseStats.map((item) => (
+            {databaseStats.map(item => (
               <div key={item.label} className='text-center'>
                 <div className='font-bold text-2xl sm:text-3xl'>{item.count}</div>
                 <div className='text-sm opacity-90'>{item.label}</div>
@@ -27,8 +27,10 @@ function ExploreContent() {
         </div>
       </div>
 
-      <KnowledgeGraphTabOptimus />
-      <ExploreKGChat />
+      <div className='flex flex-col gap-4'>
+        <KnowledgeGraphTabOptimus />
+        <ExploreKGChat />
+      </div>
     </div>
   );
 }

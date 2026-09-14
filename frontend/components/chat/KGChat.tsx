@@ -234,7 +234,7 @@ export function KGChat({ onChatOpen, children }: KGChatProps) {
     setModel,
     setModelSelectorOpen,
     openApiKeyDialog,
-  } = useLlmModelSelector('nvidia:openai/gpt-oss-120b');
+  } = useLlmModelSelector('openai:gpt-4.1-mini');
 
   const sessionId = React.useMemo(() => generateSessionId(), []);
 

@@ -7,6 +7,10 @@ import { Button } from '@/components/ui/button';
  * KnowledgeGraphTab - Entry point for the live knowledge graph explorer.
  */
 export function KnowledgeGraphTabOptimus() {
+  if (process.env.NEXT_PUBLIC_SHOW_OPTIMUS_KG !== 'true') {
+    return null;
+  }
+
   return (
     <Button
       type='button'

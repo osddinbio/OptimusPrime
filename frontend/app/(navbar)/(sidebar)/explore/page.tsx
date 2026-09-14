@@ -11,7 +11,7 @@ import { KnowledgeGraphTabOptimus } from '@/components/explore/KnowledgeGraphTab
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 const ExploreKGChat = dynamic(
-  () => import('@/components/chat-optimus/ExploreKGChat').then((module) => module.ExploreKGChat),
+  () => import('@/components/chat-optimus/ExploreKGChat').then(module => module.ExploreKGChat),
   {
     ssr: false,
   },
@@ -76,7 +76,7 @@ function ExploreContent() {
             <Chat />
           </div>
         </div>
-        <div className='sticky top-4 hidden h-[calc(100vh-6rem)] flex-col xl:flex'>
+        <div className='sticky top-4 hidden h-[calc(100vh-6rem)] flex-col gap-4 xl:flex'>
           <KnowledgeGraphTabOptimus />
           <ExploreKGChat />
         </div>

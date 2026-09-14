@@ -15,7 +15,7 @@ import {
   RefreshCcwIcon,
   Trash2Icon,
   CopyIcon,
-  LightbulbIcon
+  LightbulbIcon,
 } from 'lucide-react';
 import Link from 'next/link';
 import React from 'react';
@@ -319,7 +319,7 @@ async function postJson<T>(path: string, body: Record<string, unknown>): Promise
 function extractMessageText(message: UIMessage) {
   return message.parts
     .filter((part): part is Extract<(typeof message.parts)[number], { type: 'text' }> => part.type === 'text')
-    .map((part) => part.text)
+    .map(part => part.text)
     .join('\n')
     .trim();
 }
@@ -333,7 +333,7 @@ function extractBiomedicalAnswer(message: ExploreChatMessage) {
 }
 
 function findLatestUserQuery(messages: ExploreChatMessage[], assistantMessageId: string) {
-  const assistantIndex = messages.findIndex((message) => message.id === assistantMessageId);
+  const assistantIndex = messages.findIndex(message => message.id === assistantMessageId);
   if (assistantIndex === -1) {
     return '';
   }
@@ -358,9 +358,9 @@ function toGraphAgentMessages(
   assistantMessageId: string,
   payload: BuildNetworkResponse,
 ): GraphAgentUIMessage[] {
-  return messages.map((message) => {
+  return messages.map(message => {
     const parts = message.parts.filter(
-      (part) => part.type === 'text' || part.type === 'file' || part.type === 'reasoning',
+      part => part.type === 'text' || part.type === 'file' || part.type === 'reasoning',
     );
 
     if (message.id !== assistantMessageId || message.role !== 'assistant') {
@@ -475,13 +475,13 @@ export function ExploreKGChat() {
       timestamp: new Date(),
       messageCount: messageIndex + 1,
     };
-    setCheckpoints((prev) => [...prev, checkpoint]);
+    setCheckpoints(prev => [...prev, checkpoint]);
   }, []);
 
   const restoreToCheckpoint = React.useCallback(
     (messageIndex: number) => {
       setMessages(messages.slice(0, messageIndex + 1));
-      setCheckpoints((prev) => prev.filter((cp) => cp.messageIndex <= messageIndex));
+      setCheckpoints(prev => prev.filter(cp => cp.messageIndex <= messageIndex));
       toast.success('Checkpoint restored', {
         description: `Conversation restored to ${messageIndex + 1} messages`,
       });
@@ -495,7 +495,7 @@ export function ExploreKGChat() {
       return;
     }
 
-    if (checkpoints.some((checkpoint) => checkpoint.messageIndex === messages.length - 1)) {
+    if (checkpoints.some(checkpoint => checkpoint.messageIndex === messages.length - 1)) {
       return;
     }
 
@@ -532,15 +532,15 @@ export function ExploreKGChat() {
           biomedicalAnswer,
         });
 
-        setNetworkByMessageId((prev) => ({
+        setNetworkByMessageId(prev => ({
           ...prev,
           [assistantMessageId]: {
             ...prev[assistantMessageId],
             status: payload.primarySeeds.length > 0 ? 'ready' : 'empty',
             preparationId: payload.preparationId,
             candidateCount: payload.candidateCount,
-            seedLabels: payload.primarySeeds.map((candidate) => candidate.displayName).slice(0, 4),
-            extractedLabels: payload.extractedItems.map((node) => node.name).slice(0, 4),
+            seedLabels: payload.primarySeeds.map(candidate => candidate.displayName).slice(0, 4),
+            extractedLabels: payload.extractedItems.map(node => node.name).slice(0, 4),
             debugData: payload,
             errorMessage: undefined,
           },
@@ -552,7 +552,7 @@ export function ExploreKGChat() {
           void ensureBuiltNetwork(payload.preparationId).catch(() => {});
         }
       } catch (error) {
-        setNetworkByMessageId((prev) => ({
+        setNetworkByMessageId(prev => ({
           ...prev,
           [assistantMessageId]: {
             ...prev[assistantMessageId],
@@ -570,7 +570,7 @@ export function ExploreKGChat() {
       return;
     }
 
-    const latestAssistant = [...messages].reverse().find((message) => message.role === 'assistant');
+    const latestAssistant = [...messages].reverse().find(message => message.role === 'assistant');
     if (!latestAssistant || preparedAssistantIds.current.has(latestAssistant.id)) {
       return;
     }
@@ -583,7 +583,7 @@ export function ExploreKGChat() {
     }
 
     preparedAssistantIds.current.add(latestAssistant.id);
-    setNetworkByMessageId((prev) => ({
+    setNetworkByMessageId(prev => ({
       ...prev,
       [latestAssistant.id]: {
         status: 'preparing',
@@ -655,7 +655,7 @@ export function ExploreKGChat() {
 
       const alreadyBuilt = prepared.status === 'built';
 
-      setNetworkByMessageId((prev) => ({
+      setNetworkByMessageId(prev => ({
         ...prev,
         [assistantMessageId]: {
           ...prev[assistantMessageId],
@@ -681,7 +681,7 @@ export function ExploreKGChat() {
         window.open('/knowledge-graph-optimus', '_blank', 'noopener,noreferrer');
 
         // 'built' both re-enables the button and flips it to "View Network" for reopening
-        setNetworkByMessageId((prev) => ({
+        setNetworkByMessageId(prev => ({
           ...prev,
           [assistantMessageId]: {
             ...prev[assistantMessageId],
@@ -690,7 +690,7 @@ export function ExploreKGChat() {
           },
         }));
       } catch (error) {
-        setNetworkByMessageId((prev) => ({
+        setNetworkByMessageId(prev => ({
           ...prev,
           [assistantMessageId]: {
             ...prev[assistantMessageId],
@@ -762,7 +762,11 @@ export function ExploreKGChat() {
             ) : (
               <DatabaseIcon className='size-4' />
             )}
-            {prepared.status === 'building' ? 'Building Network' : prepared.status === 'built' ? 'View Network' : 'Build Network'}
+            {prepared.status === 'building'
+              ? 'Building Network'
+              : prepared.status === 'built'
+                ? 'View Network'
+                : 'Build Network'}
             <ArrowRightIcon className='size-4' />
           </Button>
           <span className='text-slate-500 text-xs'>Prepared from {seedSummary}</span>
@@ -774,9 +778,9 @@ export function ExploreKGChat() {
 
   const renderDebugPanel = (payload: PrepareNetworkResponse) => {
     const candidateSearchResults = Object.fromEntries(
-      payload.candidateGroups.map((group) => [
+      payload.candidateGroups.map(group => [
         group.extractedName,
-        group.candidates.map((candidate) => ({
+        group.candidates.map(candidate => ({
           label: candidate.displayName,
           type: candidate.typeName,
           score: candidate.confidence,
@@ -802,7 +806,9 @@ export function ExploreKGChat() {
             <JsonDebugBlock value={payload.intent} />
           </div>
           <div className='space-y-1'>
-            <div className='font-medium text-[11px] uppercase tracking-wide text-slate-500'>Candidate Search Results</div>
+            <div className='font-medium text-[11px] uppercase tracking-wide text-slate-500'>
+              Candidate Search Results
+            </div>
             <JsonDebugBlock value={candidateSearchResults} />
           </div>
           <div className='space-y-1'>
@@ -830,8 +836,8 @@ export function ExploreKGChat() {
     <Conversation className='h-full'>
       <ConversationContent>
         {messages.map((message, messageIndex) => {
-          const checkpoint = checkpoints.find((cp) => cp.messageIndex === messageIndex);
-          const hasAttachments = message.parts.some((part) => part.type === 'file');
+          const checkpoint = checkpoints.find(cp => cp.messageIndex === messageIndex);
+          const hasAttachments = message.parts.some(part => part.type === 'file');
 
           return (
             <React.Fragment key={message.id}>
@@ -839,7 +845,7 @@ export function ExploreKGChat() {
                 {hasAttachments && (
                   <MessageAttachments className='mb-2'>
                     {message.parts
-                      .filter((part) => part.type === 'file')
+                      .filter(part => part.type === 'file')
                       .map((part, index) => (
                         <MessageAttachment key={`${message.id}-attachment-${index}`} data={part} />
                       ))}
@@ -854,7 +860,11 @@ export function ExploreKGChat() {
                           <Message from={message.role}>
                             <MessageContent className='shadow-md'>
                               <MessageResponse
-                                isAnimating={status !== 'ready' && message.role === 'assistant' && message.id === messages.at(-1)?.id}
+                                isAnimating={
+                                  status !== 'ready' &&
+                                  message.role === 'assistant' &&
+                                  message.id === messages.at(-1)?.id
+                                }
                               >
                                 {part.text}
                               </MessageResponse>
@@ -927,8 +937,8 @@ export function ExploreKGChat() {
   );
 
   const renderPromptInput = () => {
-    const modelGroups = ['NVIDIA', 'OpenAI', ...new Set(availableModels.map((entry) => entry.chef))].filter(
-      (chef, index, all) => all.indexOf(chef) === index && availableModels.some((entry) => entry.chef === chef),
+    const modelGroups = ['NVIDIA', 'OpenAI', ...new Set(availableModels.map(entry => entry.chef))].filter(
+      (chef, index, all) => all.indexOf(chef) === index && availableModels.some(entry => entry.chef === chef),
     );
 
     return (
@@ -947,8 +957,8 @@ export function ExploreKGChat() {
               type='password'
               placeholder='Enter API key'
               value={apiKeyInput}
-              onChange={(e) => setApiKeyInput(e.target.value)}
-              onKeyDown={(e) => {
+              onChange={e => setApiKeyInput(e.target.value)}
+              onKeyDown={e => {
                 if (e.key === 'Enter') handleSaveApiKey();
               }}
               autoFocus
@@ -1006,12 +1016,12 @@ export function ExploreKGChat() {
         </Dialog>
         <PromptInputValueSync value={draftText} />
         <PromptInput globalDrop multiple onSubmit={handleSubmit} className='mx-2'>
-          <PromptInputAttachments>{(attachment) => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
+          <PromptInputAttachments>{attachment => <PromptInputAttachment data={attachment} />}</PromptInputAttachments>
           <PromptInputBody>
-            <PromptInputTextarea 
-              ref={textareaRef} 
-              disabled={status === 'error'} 
-              onChange={(e) => setDraftText(e.target.value)}
+            <PromptInputTextarea
+              ref={textareaRef}
+              disabled={status === 'error'}
+              onChange={e => setDraftText(e.target.value)}
             />
           </PromptInputBody>
           <PromptInputFooter>
@@ -1034,7 +1044,9 @@ export function ExploreKGChat() {
                     {selectedModelData && (
                       <ModelSelectorName className='flex items-center gap-1.5'>
                         <span>{selectedModelData.name}</span>
-                        {selectedModelData.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
+                        {selectedModelData.isPremium && (
+                          <CrownIcon className='size-3 text-green-600 dark:text-green-400' />
+                        )}
                         {selectedModelData.requiresApiKey && !apiKeys[selectedModelData.chefSlug] && (
                           <KeyRoundIcon className='size-3 text-amber-500' />
                         )}
@@ -1046,38 +1058,48 @@ export function ExploreKGChat() {
                   <ModelSelectorInput placeholder='Search models...' />
                   <ModelSelectorList>
                     <ModelSelectorEmpty>No models found.</ModelSelectorEmpty>
-                    {modelGroups.map((chef) => (
+                    {modelGroups.map(chef => (
                       <ModelSelectorGroup heading={chef} key={chef}>
-                        {availableModels.filter((entry) => entry.chef === chef).map((entry) => (
-                          <ModelSelectorItem key={entry.id} onSelect={() => selectModel(entry.id)} value={entry.id}>
-                            <ModelSelectorLogo provider={entry.chefSlug} />
-                            <ModelSelectorName>
-                              <div className='flex items-center gap-1.5'>
-                                <span>{entry.name}</span>
-                                {entry.isPremium && <CrownIcon className='size-3 text-green-600 dark:text-green-400' />}
-                              </div>
-                            </ModelSelectorName>
-                            <ModelSelectorLogoGroup>
-                              {entry.providers.map((provider) => (
-                                <ModelSelectorLogo key={provider} provider={provider} />
-                              ))}
-                            </ModelSelectorLogoGroup>
-                            {entry.requiresApiKey && (
-                              <button
-                                type='button'
-                                className='ml-auto rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground'
-                                title={apiKeys[entry.chefSlug] ? 'Update API key' : 'API key required'}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openApiKeyDialog(entry.id);
-                                }}
-                              >
-                                <KeyRoundIcon className={cn('size-3.5', !apiKeys[entry.chefSlug] && 'text-amber-500')} />
-                              </button>
-                            )}
-                            {model === entry.id ? <CheckIcon className='ml-1 size-4' /> : <div className='ml-1 size-4' />}
-                          </ModelSelectorItem>
-                        ))}
+                        {availableModels
+                          .filter(entry => entry.chef === chef)
+                          .map(entry => (
+                            <ModelSelectorItem key={entry.id} onSelect={() => selectModel(entry.id)} value={entry.id}>
+                              <ModelSelectorLogo provider={entry.chefSlug} />
+                              <ModelSelectorName>
+                                <div className='flex items-center gap-1.5'>
+                                  <span>{entry.name}</span>
+                                  {entry.isPremium && (
+                                    <CrownIcon className='size-3 text-green-600 dark:text-green-400' />
+                                  )}
+                                </div>
+                              </ModelSelectorName>
+                              <ModelSelectorLogoGroup>
+                                {entry.providers.map(provider => (
+                                  <ModelSelectorLogo key={provider} provider={provider} />
+                                ))}
+                              </ModelSelectorLogoGroup>
+                              {entry.requiresApiKey && (
+                                <button
+                                  type='button'
+                                  className='ml-auto rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground'
+                                  title={apiKeys[entry.chefSlug] ? 'Update API key' : 'API key required'}
+                                  onClick={e => {
+                                    e.stopPropagation();
+                                    openApiKeyDialog(entry.id);
+                                  }}
+                                >
+                                  <KeyRoundIcon
+                                    className={cn('size-3.5', !apiKeys[entry.chefSlug] && 'text-amber-500')}
+                                  />
+                                </button>
+                              )}
+                              {model === entry.id ? (
+                                <CheckIcon className='ml-1 size-4' />
+                              ) : (
+                                <div className='ml-1 size-4' />
+                              )}
+                            </ModelSelectorItem>
+                          ))}
                       </ModelSelectorGroup>
                     ))}
                   </ModelSelectorList>
@@ -1093,7 +1115,7 @@ export function ExploreKGChat() {
 
   return (
     <>
-      <div className='mt-4 flex h-full min-h-0 flex-col overflow-hidden rounded-lg border p-4 shadow-md'>
+      <div className='flex h-full min-h-0 flex-col overflow-hidden rounded-lg border p-4 shadow-md'>
         <div className='min-h-0 flex-1 overflow-hidden p-2'>
           {isChatOpen ? (
             <div className='fade-in animate-in flex h-full min-h-0 flex-col space-y-2 duration-200'>
