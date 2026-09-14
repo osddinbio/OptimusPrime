@@ -11,17 +11,23 @@ export function KGForceLayout() {
   const graph = sigma.getGraph();
   const settings = useKGStore(state => state.forceSettings);
   const defaultNodeSize = useKGStore(state => state.defaultNodeSize);
+  const idsRef = useRef<string[]>([]);
 
   const handleWorkerMessage = useCallback(
     (event: MessageEvent) => {
       if (!graph) return;
 
-      const { type, positions } = event.data;
+      const { type, positions, ids } = event.data;
+
+      if (ids) {
+        idsRef.current = ids;
+      }
 
       if (type === 'tick' && positions) {
-        for (const { ID, x, y } of positions) {
-          graph.setNodeAttribute(ID, 'x', x);
-          graph.setNodeAttribute(ID, 'y', y);
+        const nodeIds = idsRef.current;
+        for (let i = 0; i < nodeIds.length; i += 1) {
+          graph.setNodeAttribute(nodeIds[i], 'x', positions[i * 2]);
+          graph.setNodeAttribute(nodeIds[i], 'y', positions[i * 2 + 1]);
         }
       }
     },

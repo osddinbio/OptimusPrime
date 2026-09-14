@@ -17,6 +17,8 @@ const ExploreKGChat = dynamic(
   },
 );
 
+const showOptimusKG = process.env.NEXT_PUBLIC_SHOW_OPTIMUS_KG === 'true';
+
 function ExploreContent() {
   const searchParams = useSearchParams();
   const tabParam = searchParams.get('tab') ?? undefined;
@@ -77,8 +79,14 @@ function ExploreContent() {
           </div>
         </div>
         <div className='sticky top-4 hidden h-[calc(100vh-6rem)] flex-col gap-4 xl:flex'>
-          <KnowledgeGraphTabOptimus />
-          <ExploreKGChat />
+          {showOptimusKG ? (
+            <>
+              <KnowledgeGraphTabOptimus />
+              <ExploreKGChat />
+            </>
+          ) : (
+            <Chat />
+          )}
         </div>
       </div>
     </div>
