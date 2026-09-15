@@ -101,7 +101,7 @@ services:
     restart: always
     ports:
       - "8123:8123"   # HTTP interface
-      - "9000:9000"
+      - "9500:9500"
     volumes:
       - clickhouse-data:/var/lib/clickhouse
       - ./scripts/data/backup:/backup
