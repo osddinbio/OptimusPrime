@@ -104,7 +104,7 @@ export type ModelId = (typeof MODEL_IDS)[ModelKey];
 export const MODEL_ID_LIST = Object.values(MODEL_IDS);
 
 // Default model optimized for graph tool orchestration
-export const DEFAULT_MODEL: ModelId = MODEL_IDS.GPT_OSS;
+export const DEFAULT_MODEL: ModelId = MODEL_IDS.GPT_4_1_MINI;
 
 export const AVAILABLE_MODELS = Object.freeze(
   Object.entries(MODEL_DEFINITIONS).map(([key, def]) => ({

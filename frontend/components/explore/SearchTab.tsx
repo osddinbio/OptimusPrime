@@ -287,12 +287,13 @@ export function SearchTab() {
   };
 
   const autoFillToggleId = useId();
+  const autoFillGeneLimitId = useId();
   const seedGenesId = useId();
   const seedFileId = useId();
 
   return (
     <div className='flex flex-col rounded-lg border border-primary/20 bg-white p-4 shadow-xs h-full min-h-0'>
-      <div className='overflow-y-auto min-h-0 shrink pr-2 flex flex-col gap-3 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]'>
+      <div className='flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'>
       {/* Disease row */}
       <div className='flex items-end justify-between gap-4'>
         <div className='flex-1 space-y-1'>
@@ -391,12 +392,12 @@ export function SearchTab() {
             {/* No. of genes */}
             {autofillEnabled && (
               <div className='flex items-center gap-3 rounded-lg bg-primary/5 p-4'>
-                <Label htmlFor='autofill-gene-limit' className='whitespace-nowrap text-gray-700 text-sm'>
+                <Label htmlFor={autoFillGeneLimitId} className='whitespace-nowrap text-gray-700 text-sm'>
                   No. of genes
                 </Label>
 
                 <Input
-                  id='autofill-gene-limit'
+                  id={autoFillGeneLimitId}
                   type='number'
                   min={1}
                   max={1000}
