@@ -46,7 +46,6 @@ export function UploadTab() {
   const [geneIDs, setGeneIDs] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   
-  // Dynamic state context tracking variable to pass cross-functional database naming values
   const [backendDbSession, setBackendDbSession] = useState<string>('');
   const uploadFileId = useId();
 
@@ -73,14 +72,16 @@ export function UploadTab() {
     setLoading(true);
     try {
       // -----------------------------------------------------------
-      // Parallel Step A: Initialize Backend Multi-Tenant Provisioning Channel
+      // Parallel Step A: Initialize Backend Provisioning Channel
       // -----------------------------------------------------------
       const formData = new FormData();
       formData.append('file', file);
       
-      const backendUploadPromise = fetch( uploadUrl, {
+      // Added 120-second timeout signal to survive slow APOC ingestions
+      const backendUploadPromise = fetch(uploadUrl, {
         method: 'POST',
         body: formData,
+        signal: AbortSignal.timeout(120000),
       }).then(async (res) => {
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
@@ -88,9 +89,9 @@ export function UploadTab() {
         }
         return res.json();
       }).catch((err) => {
-        // Intercept backend rendering failures gracefully without crashing the pipeline
+        console.error('Backend upload failed:', err);
         toast.info('Skipping backend ingestion', {
-          description: 'Neo4j ingestion server is unavailable. Proceeding with client-side visualization only.',
+          description: 'Neo4j ingestion server is unavailable or timed out. Proceeding with client-side visualization only.',
         });
         return { database: '' };
       });
@@ -104,7 +105,6 @@ export function UploadTab() {
         try {
           const graphData = await parseKnowledgeGraph([file]);
           
-          // Wait for both frontend client-side extraction and the parallel backend upload to resolve
           const [backendResult] = await Promise.all([backendUploadPromise, Promise.resolve(graphData)]);
           const dbSessionName = backendResult.database;
 
@@ -135,7 +135,6 @@ export function UploadTab() {
       }
 
       // --- Gene Networks Interaction Pathway Flow ---
-      // Listen for the async background thread execution to capture state for subsequent table confirmation shifts
       backendUploadPromise
         .then((result) => setBackendDbSession(result.database))
         .catch((err) => console.error('Parallel network background sync failed:', err));
@@ -203,7 +202,6 @@ export function UploadTab() {
     await transactionDone;
     toast.success('File uploaded successfully');
     
-    // Instantly transition viewport window directly into network workspace passing query tracking tokens
     window.location.href = `/network?file=${encodeURIComponent(NETWORK_STORAGE_KEYS.GENE_NETWORK)}&database=${encodeURIComponent(backendDbSession)}`;
   };
 
@@ -222,7 +220,6 @@ export function UploadTab() {
             <Label htmlFor={uploadFileId} className='font-bold text-lg text-slate-800 tracking-tight'>
               Upload Network or Knowledge Graph File
             </Label>
-            
           </div>
 
           <TooltipProvider>

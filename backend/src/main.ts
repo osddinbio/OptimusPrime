@@ -52,7 +52,7 @@ async function bootstrap() {
 	  app.use(json({ limit: '50mb' }));
 	  app.use(urlencoded({ extended: true, limit: '50mb' }));
 	  app.use(cookieParser());
-  await app.listen(configService.get('PORT', 4000));
+  await app.listen(configService.get('PORT', 4001));
 }
 
 bootstrap()
