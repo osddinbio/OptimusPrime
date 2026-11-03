@@ -32,7 +32,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    await this.redisClient.quit();
+    await Promise.all([this.redisClient.quit(), this._redisClient.quit()]);
   }
 
   async onKeyExpiration(callback: (key: string) => void | Promise<void>) {

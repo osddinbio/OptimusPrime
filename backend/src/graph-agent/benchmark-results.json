@@ -1,0 +1,1343 @@
+{
+  "benchmark": "graph-agent-explore-answer-network",
+  "generatedAt": "2026-10-26T09:13:31.060Z",
+  "inputFile": "/home/kyan/Downloads/tbep/backend/src/graph-agent/benchmark-cases.example.json",
+  "summary": {
+    "total": 2,
+    "succeeded": 0,
+    "failed": 2
+  },
+  "results": [
+    {
+      "id": "alzheimers-example",
+      "status": "error",
+      "startedAt": "2026-10-26T09:13:29.884Z",
+      "completedAt": "2026-10-26T09:13:30.063Z",
+      "input": {
+        "query": "What genes and pathways are associated with Alzheimer's disease?",
+        "answer": "Alzheimer's disease is associated with genes including APP, PSEN1, PSEN2, and APOE. These genes are connected to amyloid processing and tau-related pathways.",
+        "model": "openai:gpt-4.1-mini"
+      },
+      "error": {
+        "name": "UnprocessableEntityException",
+        "message": "No prepared graph seeds were available for this answer."
+      },
+      "stages": {
+        "extraction": {
+          "answer": {
+            "answer": "Alzheimer's disease is associated with genes including APP, PSEN1, PSEN2, and APOE. These genes are connected to amyloid processing and tau-related pathways.",
+            "entities": [
+              {
+                "name": "PSEN1",
+                "nodeType": "Gene"
+              },
+              {
+                "name": "PSEN2",
+                "nodeType": "Gene"
+              },
+              {
+                "name": "APOE",
+                "nodeType": "Gene"
+              }
+            ],
+            "concepts": [],
+            "intent": {
+              "primaryGoal": "Disease Exploration",
+              "focusNodeTypes": [
+                "Gene",
+                "Pathway"
+              ],
+              "preferredExpansionTypes": [
+                "Disease",
+                "Gene",
+                "Pathway",
+                "BiologicalProcess"
+              ]
+            }
+          },
+          "extractedEntities": [
+            {
+              "id": "llm-item-2",
+              "name": "APOE",
+              "originalName": "APOE",
+              "canonicalName": "APOE",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "id": "llm-item-0",
+              "name": "PSEN1",
+              "originalName": "PSEN1",
+              "canonicalName": "PSEN1",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "id": "llm-item-1",
+              "name": "PSEN2",
+              "originalName": "PSEN2",
+              "canonicalName": "PSEN2",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            }
+          ],
+          "llmEntities": [
+            {
+              "name": "APOE",
+              "originalName": "APOE",
+              "canonicalName": "APOE",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "name": "PSEN1",
+              "originalName": "PSEN1",
+              "canonicalName": "PSEN1",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "name": "PSEN2",
+              "originalName": "PSEN2",
+              "canonicalName": "PSEN2",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "mentionCount": 2
+            }
+          ],
+          "canonicalEntities": [
+            {
+              "originalName": "APOE",
+              "canonicalName": "APOE",
+              "nodeType": "Gene",
+              "kind": "entity"
+            },
+            {
+              "originalName": "PSEN1",
+              "canonicalName": "PSEN1",
+              "nodeType": "Gene",
+              "kind": "entity"
+            },
+            {
+              "originalName": "PSEN2",
+              "canonicalName": "PSEN2",
+              "nodeType": "Gene",
+              "kind": "entity"
+            }
+          ],
+          "validation": {
+            "entityCount": 3,
+            "conceptCount": 0,
+            "extractionPassed": true,
+            "answerLength": 157,
+            "usedRecovery": false,
+            "failureReasons": []
+          },
+          "intent": {
+            "primaryGoal": "Disease Exploration",
+            "focusNodeTypes": [
+              "Gene",
+              "Pathway"
+            ],
+            "preferredExpansionTypes": [
+              "Disease",
+              "Gene",
+              "Pathway",
+              "BiologicalProcess"
+            ]
+          }
+        },
+        "entityMatching": {
+          "candidateMatches": [
+            {
+              "extractedItemId": "llm-item-2",
+              "extractedName": "APOE",
+              "originalName": "APOE",
+              "canonicalName": "APOE",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            },
+            {
+              "extractedItemId": "llm-item-0",
+              "extractedName": "PSEN1",
+              "originalName": "PSEN1",
+              "canonicalName": "PSEN1",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            },
+            {
+              "extractedItemId": "llm-item-1",
+              "extractedName": "PSEN2",
+              "originalName": "PSEN2",
+              "canonicalName": "PSEN2",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            }
+          ],
+          "matchedEntities": [
+            {
+              "extractedItemId": "llm-item-2",
+              "extractedName": "APOE",
+              "candidateCount": 0
+            },
+            {
+              "extractedItemId": "llm-item-0",
+              "extractedName": "PSEN1",
+              "candidateCount": 0
+            },
+            {
+              "extractedItemId": "llm-item-1",
+              "extractedName": "PSEN2",
+              "candidateCount": 0
+            }
+          ],
+          "candidateCount": 0
+        },
+        "seedSelection": {
+          "primarySeeds": [],
+          "relatedCandidates": [],
+          "resolvedSeeds": [],
+          "selectedSeeds": [],
+          "droppedSeeds": [],
+          "rejectedItems": [
+            {
+              "extractedItemId": "llm-item-2",
+              "name": "APOE",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            },
+            {
+              "extractedItemId": "llm-item-0",
+              "name": "PSEN1",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            },
+            {
+              "extractedItemId": "llm-item-1",
+              "name": "PSEN2",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            }
+          ]
+        }
+      },
+      "raw": {
+        "prepare": {
+          "preparationId": "explore-preparation-25etsi",
+          "sessionId": "benchmark-1793006009884-1",
+          "extractedItems": [
+            {
+              "id": "llm-item-2",
+              "name": "APOE",
+              "originalName": "APOE",
+              "canonicalName": "APOE",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "id": "llm-item-0",
+              "name": "PSEN1",
+              "originalName": "PSEN1",
+              "canonicalName": "PSEN1",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "id": "llm-item-1",
+              "name": "PSEN2",
+              "originalName": "PSEN2",
+              "canonicalName": "PSEN2",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            }
+          ],
+          "intent": {
+            "primaryGoal": "Disease Exploration",
+            "focusNodeTypes": [
+              "Gene",
+              "Pathway"
+            ],
+            "preferredExpansionTypes": [
+              "Disease",
+              "Gene",
+              "Pathway",
+              "BiologicalProcess"
+            ]
+          },
+          "candidateGroups": [
+            {
+              "extractedItemId": "llm-item-2",
+              "extractedName": "APOE",
+              "originalName": "APOE",
+              "canonicalName": "APOE",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            },
+            {
+              "extractedItemId": "llm-item-0",
+              "extractedName": "PSEN1",
+              "originalName": "PSEN1",
+              "canonicalName": "PSEN1",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            },
+            {
+              "extractedItemId": "llm-item-1",
+              "extractedName": "PSEN2",
+              "originalName": "PSEN2",
+              "canonicalName": "PSEN2",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            }
+          ],
+          "primarySeeds": [],
+          "relatedCandidates": [],
+          "acceptedSeeds": [],
+          "rejectedItems": [
+            {
+              "extractedItemId": "llm-item-2",
+              "name": "APOE",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            },
+            {
+              "extractedItemId": "llm-item-0",
+              "name": "PSEN1",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            },
+            {
+              "extractedItemId": "llm-item-1",
+              "name": "PSEN2",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            }
+          ],
+          "telemetry": {
+            "biomedicalAnswer": {
+              "answer": "Alzheimer's disease is associated with genes including APP, PSEN1, PSEN2, and APOE. These genes are connected to amyloid processing and tau-related pathways.",
+              "entities": [
+                {
+                  "name": "PSEN1",
+                  "nodeType": "Gene"
+                },
+                {
+                  "name": "PSEN2",
+                  "nodeType": "Gene"
+                },
+                {
+                  "name": "APOE",
+                  "nodeType": "Gene"
+                }
+              ],
+              "concepts": [],
+              "intent": {
+                "primaryGoal": "Disease Exploration",
+                "focusNodeTypes": [
+                  "Gene",
+                  "Pathway"
+                ],
+                "preferredExpansionTypes": [
+                  "Disease",
+                  "Gene",
+                  "Pathway",
+                  "BiologicalProcess"
+                ]
+              }
+            },
+            "extractedEntities": [
+              {
+                "id": "llm-item-2",
+                "name": "APOE",
+                "originalName": "APOE",
+                "canonicalName": "APOE",
+                "suggestedNodeType": "Gene",
+                "confidence": 0.96,
+                "kind": "entity",
+                "mentionCount": 2
+              },
+              {
+                "id": "llm-item-0",
+                "name": "PSEN1",
+                "originalName": "PSEN1",
+                "canonicalName": "PSEN1",
+                "suggestedNodeType": "Gene",
+                "confidence": 0.96,
+                "kind": "entity",
+                "mentionCount": 2
+              },
+              {
+                "id": "llm-item-1",
+                "name": "PSEN2",
+                "originalName": "PSEN2",
+                "canonicalName": "PSEN2",
+                "suggestedNodeType": "Gene",
+                "confidence": 0.96,
+                "kind": "entity",
+                "mentionCount": 2
+              }
+            ],
+            "llmEntities": [
+              {
+                "name": "APOE",
+                "originalName": "APOE",
+                "canonicalName": "APOE",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "mentionCount": 2
+              },
+              {
+                "name": "PSEN1",
+                "originalName": "PSEN1",
+                "canonicalName": "PSEN1",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "mentionCount": 2
+              },
+              {
+                "name": "PSEN2",
+                "originalName": "PSEN2",
+                "canonicalName": "PSEN2",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "mentionCount": 2
+              }
+            ],
+            "canonicalEntities": [
+              {
+                "originalName": "APOE",
+                "canonicalName": "APOE",
+                "nodeType": "Gene",
+                "kind": "entity"
+              },
+              {
+                "originalName": "PSEN1",
+                "canonicalName": "PSEN1",
+                "nodeType": "Gene",
+                "kind": "entity"
+              },
+              {
+                "originalName": "PSEN2",
+                "canonicalName": "PSEN2",
+                "nodeType": "Gene",
+                "kind": "entity"
+              }
+            ],
+            "matchedEntities": [
+              {
+                "extractedItemId": "llm-item-2",
+                "extractedName": "APOE",
+                "candidateCount": 0
+              },
+              {
+                "extractedItemId": "llm-item-0",
+                "extractedName": "PSEN1",
+                "candidateCount": 0
+              },
+              {
+                "extractedItemId": "llm-item-1",
+                "extractedName": "PSEN2",
+                "candidateCount": 0
+              }
+            ],
+            "candidateMatches": [
+              {
+                "extractedItemId": "llm-item-2",
+                "extractedName": "APOE",
+                "originalName": "APOE",
+                "canonicalName": "APOE",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "candidates": []
+              },
+              {
+                "extractedItemId": "llm-item-0",
+                "extractedName": "PSEN1",
+                "originalName": "PSEN1",
+                "canonicalName": "PSEN1",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "candidates": []
+              },
+              {
+                "extractedItemId": "llm-item-1",
+                "extractedName": "PSEN2",
+                "originalName": "PSEN2",
+                "canonicalName": "PSEN2",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "candidates": []
+              }
+            ],
+            "primarySeeds": [],
+            "relatedCandidates": [],
+            "resolvedSeeds": [],
+            "survivingSeeds": [],
+            "droppedSeeds": [],
+            "selectedSeeds": [],
+            "focusNodeTypes": [
+              "Gene",
+              "Pathway"
+            ],
+            "preferredExpansionTypes": [
+              "Disease",
+              "Gene",
+              "Pathway",
+              "BiologicalProcess"
+            ],
+            "expansionCandidates": [],
+            "selectedExpansionNodes": [],
+            "finalNodeTypeDistribution": [],
+            "graphValidationResult": {
+              "status": "pending",
+              "passed": false,
+              "reranked": false,
+              "seedRetention": false,
+              "intentCoverage": false,
+              "anchorConnectivity": false,
+              "relevanceCheck": false,
+              "reasons": [
+                "Graph has not been built yet."
+              ],
+              "coverageByType": [],
+              "connectedNodeRatio": 0,
+              "unrelatedNodeRatio": 0
+            },
+            "graphValidation": {
+              "status": "pending",
+              "passed": false,
+              "reranked": false,
+              "seedRetention": false,
+              "intentCoverage": false,
+              "anchorConnectivity": false,
+              "relevanceCheck": false,
+              "reasons": [
+                "Graph has not been built yet."
+              ],
+              "coverageByType": [],
+              "connectedNodeRatio": 0,
+              "unrelatedNodeRatio": 0
+            },
+            "extractionValidation": {
+              "entityCount": 3,
+              "conceptCount": 0,
+              "extractionPassed": true,
+              "answerLength": 157,
+              "usedRecovery": false,
+              "failureReasons": []
+            },
+            "entitiesRejected": 3
+          },
+          "candidateCount": 0,
+          "topCandidates": []
+        }
+      }
+    },
+    {
+      "id": "parkinsons-example",
+      "status": "error",
+      "startedAt": "2026-10-26T09:13:30.063Z",
+      "completedAt": "2026-10-26T09:13:31.048Z",
+      "input": {
+        "query": "Which genes are linked to Parkinson disease?",
+        "answer": "Parkinson disease is linked to SNCA, LRRK2, PARK7, PINK1, and PRKN, with connections to mitochondrial function and protein handling.",
+        "model": null
+      },
+      "error": {
+        "name": "UnprocessableEntityException",
+        "message": "No prepared graph seeds were available for this answer."
+      },
+      "stages": {
+        "extraction": {
+          "answer": {
+            "answer": "Parkinson disease is linked to SNCA, LRRK2, PARK7, PINK1, and PRKN, with connections to mitochondrial function and protein handling.",
+            "entities": [
+              {
+                "name": "SNCA",
+                "nodeType": "Gene"
+              },
+              {
+                "name": "LRRK2",
+                "nodeType": "Gene"
+              },
+              {
+                "name": "PARK7",
+                "nodeType": "Gene"
+              },
+              {
+                "name": "PINK1",
+                "nodeType": "Gene"
+              },
+              {
+                "name": "PRKN",
+                "nodeType": "Gene"
+              }
+            ],
+            "concepts": [],
+            "intent": {
+              "primaryGoal": "Disease Exploration",
+              "focusNodeTypes": [
+                "Gene"
+              ],
+              "preferredExpansionTypes": [
+                "Disease",
+                "Gene",
+                "Pathway",
+                "BiologicalProcess"
+              ]
+            }
+          },
+          "extractedEntities": [
+            {
+              "id": "llm-item-1",
+              "name": "LRRK2",
+              "originalName": "LRRK2",
+              "canonicalName": "LRRK2",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "id": "llm-item-2",
+              "name": "PARK7",
+              "originalName": "PARK7",
+              "canonicalName": "PARK7",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "id": "llm-item-3",
+              "name": "PINK1",
+              "originalName": "PINK1",
+              "canonicalName": "PINK1",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "id": "llm-item-4",
+              "name": "PRKN",
+              "originalName": "PRKN",
+              "canonicalName": "PRKN",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "id": "llm-item-0",
+              "name": "SNCA",
+              "originalName": "SNCA",
+              "canonicalName": "SNCA",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            }
+          ],
+          "llmEntities": [
+            {
+              "name": "LRRK2",
+              "originalName": "LRRK2",
+              "canonicalName": "LRRK2",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "name": "PARK7",
+              "originalName": "PARK7",
+              "canonicalName": "PARK7",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "name": "PINK1",
+              "originalName": "PINK1",
+              "canonicalName": "PINK1",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "name": "PRKN",
+              "originalName": "PRKN",
+              "canonicalName": "PRKN",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "name": "SNCA",
+              "originalName": "SNCA",
+              "canonicalName": "SNCA",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "mentionCount": 2
+            }
+          ],
+          "canonicalEntities": [
+            {
+              "originalName": "LRRK2",
+              "canonicalName": "LRRK2",
+              "nodeType": "Gene",
+              "kind": "entity"
+            },
+            {
+              "originalName": "PARK7",
+              "canonicalName": "PARK7",
+              "nodeType": "Gene",
+              "kind": "entity"
+            },
+            {
+              "originalName": "PINK1",
+              "canonicalName": "PINK1",
+              "nodeType": "Gene",
+              "kind": "entity"
+            },
+            {
+              "originalName": "PRKN",
+              "canonicalName": "PRKN",
+              "nodeType": "Gene",
+              "kind": "entity"
+            },
+            {
+              "originalName": "SNCA",
+              "canonicalName": "SNCA",
+              "nodeType": "Gene",
+              "kind": "entity"
+            }
+          ],
+          "validation": {
+            "entityCount": 5,
+            "conceptCount": 0,
+            "extractionPassed": true,
+            "answerLength": 132,
+            "usedRecovery": false,
+            "failureReasons": []
+          },
+          "intent": {
+            "primaryGoal": "Disease Exploration",
+            "focusNodeTypes": [
+              "Gene"
+            ],
+            "preferredExpansionTypes": [
+              "Disease",
+              "Gene",
+              "Pathway",
+              "BiologicalProcess"
+            ]
+          }
+        },
+        "entityMatching": {
+          "candidateMatches": [
+            {
+              "extractedItemId": "llm-item-1",
+              "extractedName": "LRRK2",
+              "originalName": "LRRK2",
+              "canonicalName": "LRRK2",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            },
+            {
+              "extractedItemId": "llm-item-2",
+              "extractedName": "PARK7",
+              "originalName": "PARK7",
+              "canonicalName": "PARK7",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            },
+            {
+              "extractedItemId": "llm-item-3",
+              "extractedName": "PINK1",
+              "originalName": "PINK1",
+              "canonicalName": "PINK1",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            },
+            {
+              "extractedItemId": "llm-item-4",
+              "extractedName": "PRKN",
+              "originalName": "PRKN",
+              "canonicalName": "PRKN",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            },
+            {
+              "extractedItemId": "llm-item-0",
+              "extractedName": "SNCA",
+              "originalName": "SNCA",
+              "canonicalName": "SNCA",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            }
+          ],
+          "matchedEntities": [
+            {
+              "extractedItemId": "llm-item-1",
+              "extractedName": "LRRK2",
+              "candidateCount": 0
+            },
+            {
+              "extractedItemId": "llm-item-2",
+              "extractedName": "PARK7",
+              "candidateCount": 0
+            },
+            {
+              "extractedItemId": "llm-item-3",
+              "extractedName": "PINK1",
+              "candidateCount": 0
+            },
+            {
+              "extractedItemId": "llm-item-4",
+              "extractedName": "PRKN",
+              "candidateCount": 0
+            },
+            {
+              "extractedItemId": "llm-item-0",
+              "extractedName": "SNCA",
+              "candidateCount": 0
+            }
+          ],
+          "candidateCount": 0
+        },
+        "seedSelection": {
+          "primarySeeds": [],
+          "relatedCandidates": [],
+          "resolvedSeeds": [],
+          "selectedSeeds": [],
+          "droppedSeeds": [],
+          "rejectedItems": [
+            {
+              "extractedItemId": "llm-item-1",
+              "name": "LRRK2",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            },
+            {
+              "extractedItemId": "llm-item-2",
+              "name": "PARK7",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            },
+            {
+              "extractedItemId": "llm-item-3",
+              "name": "PINK1",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            },
+            {
+              "extractedItemId": "llm-item-4",
+              "name": "PRKN",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            },
+            {
+              "extractedItemId": "llm-item-0",
+              "name": "SNCA",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            }
+          ]
+        }
+      },
+      "raw": {
+        "prepare": {
+          "preparationId": "explore-preparation-dzkyea",
+          "sessionId": "benchmark-1793006010063-2",
+          "extractedItems": [
+            {
+              "id": "llm-item-1",
+              "name": "LRRK2",
+              "originalName": "LRRK2",
+              "canonicalName": "LRRK2",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "id": "llm-item-2",
+              "name": "PARK7",
+              "originalName": "PARK7",
+              "canonicalName": "PARK7",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "id": "llm-item-3",
+              "name": "PINK1",
+              "originalName": "PINK1",
+              "canonicalName": "PINK1",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "id": "llm-item-4",
+              "name": "PRKN",
+              "originalName": "PRKN",
+              "canonicalName": "PRKN",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            },
+            {
+              "id": "llm-item-0",
+              "name": "SNCA",
+              "originalName": "SNCA",
+              "canonicalName": "SNCA",
+              "suggestedNodeType": "Gene",
+              "confidence": 0.96,
+              "kind": "entity",
+              "mentionCount": 2
+            }
+          ],
+          "intent": {
+            "primaryGoal": "Disease Exploration",
+            "focusNodeTypes": [
+              "Gene"
+            ],
+            "preferredExpansionTypes": [
+              "Disease",
+              "Gene",
+              "Pathway",
+              "BiologicalProcess"
+            ]
+          },
+          "candidateGroups": [
+            {
+              "extractedItemId": "llm-item-1",
+              "extractedName": "LRRK2",
+              "originalName": "LRRK2",
+              "canonicalName": "LRRK2",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            },
+            {
+              "extractedItemId": "llm-item-2",
+              "extractedName": "PARK7",
+              "originalName": "PARK7",
+              "canonicalName": "PARK7",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            },
+            {
+              "extractedItemId": "llm-item-3",
+              "extractedName": "PINK1",
+              "originalName": "PINK1",
+              "canonicalName": "PINK1",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            },
+            {
+              "extractedItemId": "llm-item-4",
+              "extractedName": "PRKN",
+              "originalName": "PRKN",
+              "canonicalName": "PRKN",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            },
+            {
+              "extractedItemId": "llm-item-0",
+              "extractedName": "SNCA",
+              "originalName": "SNCA",
+              "canonicalName": "SNCA",
+              "suggestedNodeType": "Gene",
+              "kind": "entity",
+              "candidates": []
+            }
+          ],
+          "primarySeeds": [],
+          "relatedCandidates": [],
+          "acceptedSeeds": [],
+          "rejectedItems": [
+            {
+              "extractedItemId": "llm-item-1",
+              "name": "LRRK2",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            },
+            {
+              "extractedItemId": "llm-item-2",
+              "name": "PARK7",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            },
+            {
+              "extractedItemId": "llm-item-3",
+              "name": "PINK1",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            },
+            {
+              "extractedItemId": "llm-item-4",
+              "name": "PRKN",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            },
+            {
+              "extractedItemId": "llm-item-0",
+              "name": "SNCA",
+              "suggestedNodeType": "Gene",
+              "reason": "no_match",
+              "detail": "No candidates were returned for this extracted item."
+            }
+          ],
+          "telemetry": {
+            "biomedicalAnswer": {
+              "answer": "Parkinson disease is linked to SNCA, LRRK2, PARK7, PINK1, and PRKN, with connections to mitochondrial function and protein handling.",
+              "entities": [
+                {
+                  "name": "SNCA",
+                  "nodeType": "Gene"
+                },
+                {
+                  "name": "LRRK2",
+                  "nodeType": "Gene"
+                },
+                {
+                  "name": "PARK7",
+                  "nodeType": "Gene"
+                },
+                {
+                  "name": "PINK1",
+                  "nodeType": "Gene"
+                },
+                {
+                  "name": "PRKN",
+                  "nodeType": "Gene"
+                }
+              ],
+              "concepts": [],
+              "intent": {
+                "primaryGoal": "Disease Exploration",
+                "focusNodeTypes": [
+                  "Gene"
+                ],
+                "preferredExpansionTypes": [
+                  "Disease",
+                  "Gene",
+                  "Pathway",
+                  "BiologicalProcess"
+                ]
+              }
+            },
+            "extractedEntities": [
+              {
+                "id": "llm-item-1",
+                "name": "LRRK2",
+                "originalName": "LRRK2",
+                "canonicalName": "LRRK2",
+                "suggestedNodeType": "Gene",
+                "confidence": 0.96,
+                "kind": "entity",
+                "mentionCount": 2
+              },
+              {
+                "id": "llm-item-2",
+                "name": "PARK7",
+                "originalName": "PARK7",
+                "canonicalName": "PARK7",
+                "suggestedNodeType": "Gene",
+                "confidence": 0.96,
+                "kind": "entity",
+                "mentionCount": 2
+              },
+              {
+                "id": "llm-item-3",
+                "name": "PINK1",
+                "originalName": "PINK1",
+                "canonicalName": "PINK1",
+                "suggestedNodeType": "Gene",
+                "confidence": 0.96,
+                "kind": "entity",
+                "mentionCount": 2
+              },
+              {
+                "id": "llm-item-4",
+                "name": "PRKN",
+                "originalName": "PRKN",
+                "canonicalName": "PRKN",
+                "suggestedNodeType": "Gene",
+                "confidence": 0.96,
+                "kind": "entity",
+                "mentionCount": 2
+              },
+              {
+                "id": "llm-item-0",
+                "name": "SNCA",
+                "originalName": "SNCA",
+                "canonicalName": "SNCA",
+                "suggestedNodeType": "Gene",
+                "confidence": 0.96,
+                "kind": "entity",
+                "mentionCount": 2
+              }
+            ],
+            "llmEntities": [
+              {
+                "name": "LRRK2",
+                "originalName": "LRRK2",
+                "canonicalName": "LRRK2",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "mentionCount": 2
+              },
+              {
+                "name": "PARK7",
+                "originalName": "PARK7",
+                "canonicalName": "PARK7",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "mentionCount": 2
+              },
+              {
+                "name": "PINK1",
+                "originalName": "PINK1",
+                "canonicalName": "PINK1",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "mentionCount": 2
+              },
+              {
+                "name": "PRKN",
+                "originalName": "PRKN",
+                "canonicalName": "PRKN",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "mentionCount": 2
+              },
+              {
+                "name": "SNCA",
+                "originalName": "SNCA",
+                "canonicalName": "SNCA",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "mentionCount": 2
+              }
+            ],
+            "canonicalEntities": [
+              {
+                "originalName": "LRRK2",
+                "canonicalName": "LRRK2",
+                "nodeType": "Gene",
+                "kind": "entity"
+              },
+              {
+                "originalName": "PARK7",
+                "canonicalName": "PARK7",
+                "nodeType": "Gene",
+                "kind": "entity"
+              },
+              {
+                "originalName": "PINK1",
+                "canonicalName": "PINK1",
+                "nodeType": "Gene",
+                "kind": "entity"
+              },
+              {
+                "originalName": "PRKN",
+                "canonicalName": "PRKN",
+                "nodeType": "Gene",
+                "kind": "entity"
+              },
+              {
+                "originalName": "SNCA",
+                "canonicalName": "SNCA",
+                "nodeType": "Gene",
+                "kind": "entity"
+              }
+            ],
+            "matchedEntities": [
+              {
+                "extractedItemId": "llm-item-1",
+                "extractedName": "LRRK2",
+                "candidateCount": 0
+              },
+              {
+                "extractedItemId": "llm-item-2",
+                "extractedName": "PARK7",
+                "candidateCount": 0
+              },
+              {
+                "extractedItemId": "llm-item-3",
+                "extractedName": "PINK1",
+                "candidateCount": 0
+              },
+              {
+                "extractedItemId": "llm-item-4",
+                "extractedName": "PRKN",
+                "candidateCount": 0
+              },
+              {
+                "extractedItemId": "llm-item-0",
+                "extractedName": "SNCA",
+                "candidateCount": 0
+              }
+            ],
+            "candidateMatches": [
+              {
+                "extractedItemId": "llm-item-1",
+                "extractedName": "LRRK2",
+                "originalName": "LRRK2",
+                "canonicalName": "LRRK2",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "candidates": []
+              },
+              {
+                "extractedItemId": "llm-item-2",
+                "extractedName": "PARK7",
+                "originalName": "PARK7",
+                "canonicalName": "PARK7",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "candidates": []
+              },
+              {
+                "extractedItemId": "llm-item-3",
+                "extractedName": "PINK1",
+                "originalName": "PINK1",
+                "canonicalName": "PINK1",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "candidates": []
+              },
+              {
+                "extractedItemId": "llm-item-4",
+                "extractedName": "PRKN",
+                "originalName": "PRKN",
+                "canonicalName": "PRKN",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "candidates": []
+              },
+              {
+                "extractedItemId": "llm-item-0",
+                "extractedName": "SNCA",
+                "originalName": "SNCA",
+                "canonicalName": "SNCA",
+                "suggestedNodeType": "Gene",
+                "kind": "entity",
+                "candidates": []
+              }
+            ],
+            "primarySeeds": [],
+            "relatedCandidates": [],
+            "resolvedSeeds": [],
+            "survivingSeeds": [],
+            "droppedSeeds": [],
+            "selectedSeeds": [],
+            "focusNodeTypes": [
+              "Gene"
+            ],
+            "preferredExpansionTypes": [
+              "Disease",
+              "Gene",
+              "Pathway",
+              "BiologicalProcess"
+            ],
+            "expansionCandidates": [],
+            "selectedExpansionNodes": [],
+            "finalNodeTypeDistribution": [],
+            "graphValidationResult": {
+              "status": "pending",
+              "passed": false,
+              "reranked": false,
+              "seedRetention": false,
+              "intentCoverage": false,
+              "anchorConnectivity": false,
+              "relevanceCheck": false,
+              "reasons": [
+                "Graph has not been built yet."
+              ],
+              "coverageByType": [],
+              "connectedNodeRatio": 0,
+              "unrelatedNodeRatio": 0
+            },
+            "graphValidation": {
+              "status": "pending",
+              "passed": false,
+              "reranked": false,
+              "seedRetention": false,
+              "intentCoverage": false,
+              "anchorConnectivity": false,
+              "relevanceCheck": false,
+              "reasons": [
+                "Graph has not been built yet."
+              ],
+              "coverageByType": [],
+              "connectedNodeRatio": 0,
+              "unrelatedNodeRatio": 0
+            },
+            "extractionValidation": {
+              "entityCount": 5,
+              "conceptCount": 0,
+              "extractionPassed": true,
+              "answerLength": 132,
+              "usedRecovery": false,
+              "failureReasons": []
+            },
+            "entitiesRejected": 5
+          },
+          "candidateCount": 0,
+          "topCandidates": []
+        }
+      }
+    }
+  ]
+}

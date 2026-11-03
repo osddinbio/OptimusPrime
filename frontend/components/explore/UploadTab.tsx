@@ -77,11 +77,11 @@ export function UploadTab() {
       const formData = new FormData();
       formData.append('file', file);
       
-      // Added 120-second timeout signal to survive slow APOC ingestions
+      // Allow slow APOC ingestions to complete before aborting the request.
       const backendUploadPromise = fetch(uploadUrl, {
         method: 'POST',
         body: formData,
-        signal: AbortSignal.timeout(120000),
+        signal: AbortSignal.timeout(300000),
       }).then(async (res) => {
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
