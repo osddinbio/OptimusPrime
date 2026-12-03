@@ -16,6 +16,7 @@
     "start:dev": "nest start --watch -b swc",
     "start:debug": "nest start --debug --watch -b swc --type-check",
     "start:prod": "node dist/main",
+    "benchmark:graph-agent": "node src/graph-agent/benchmark-bootstrap.cjs",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "prepare": "husky || true",
     "commit": "git-cz"
