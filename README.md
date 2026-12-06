@@ -16,6 +16,8 @@ We present a novel web-based bio-informatics tool designed to facilitate the ide
 
 ## Getting Started
 
+For the system structure, project responsibilities, research workflows, and inferred requirements, see the [architecture and workflow guide](docs/architecture/README.md).
+
 TBEP runs as a set of Docker containers (frontend, NestJS backend, Neo4j, ClickHouse, Redis, GSEA, graph backend and an optional ToolUniverse MCP service). Everything is installed by `./setup.sh` and checked by `./verify.sh`.
 
 **See [DEPLOYMENT.md](DEPLOYMENT.md)** for the full guide: prerequisites, env files, install and verify, and troubleshooting (including the manual Neo4j / ClickHouse data load, export and import steps).
